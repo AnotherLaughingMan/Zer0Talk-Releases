@@ -96,6 +96,11 @@ jobs:
               throw 'InstallMe.Lite.exe was not produced.'
             }
 
+            & $installerSrc --validate-package
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Installer package validation failed; refusing to publish an installer without its app payload.'
+            }
+
             $installerName = "Zer0Talk-v$versionForFile-Installer-$stamp.exe"
             $installerDst = Join-Path $publishRoot $installerName
             Copy-Item $installerSrc $installerDst -Force

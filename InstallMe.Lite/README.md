@@ -10,6 +10,7 @@ Features
 
 Usage
 - Run the executable. The installer extracts the embedded package resource (default `zer0talk_release.zip`) and installs it to the selected target folder.
+- The release build verifies the embedded package before publishing. Run `InstallMe.Lite.exe --validate-package` to perform the same check without opening the installer UI.
 - Click Install to copy files and register the app.
 - Click Uninstall to remove installed files and registry keys.
 
@@ -45,6 +46,8 @@ Building a self-contained single EXE for testing
 cd InstallMe.Lite
 dotnet publish -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeAllContentForSelfExtract=true -o ..\publish\InstallMe.Lite
 ```
+
+Ensure `zer0talk_release.zip` is present at the repository root before publishing. Single-file publish fails if the payload is missing.
 
 Embedding a different package file
 - The project now uses an MSBuild property for the embedded package.

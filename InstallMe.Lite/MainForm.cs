@@ -359,16 +359,7 @@ namespace InstallMe.Lite
                 var src = string.Empty;
                 var dst = _txtTarget.Text.Trim();
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                var resourceName = _config.PackageResourceName;
-                foreach (var rn in asm.GetManifestResourceNames())
-                {
-                    if (rn.EndsWith(_config.PackageResourceName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        resourceName = rn;
-                        break;
-                    }
-                }
-                using var rs = asm.GetManifestResourceStream(resourceName);
+                using var rs = InstallerPackageResource.OpenEmbedded(asm, _config.PackageResourceName);
                 if (rs != null)
                 {
                     AppendLog("Extracting embedded package...");

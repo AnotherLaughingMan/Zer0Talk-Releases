@@ -19,9 +19,18 @@
     <FileVersion>0.0.2.10</FileVersion>
     <InstallerPackageFile>..\zer0talk_release.zip</InstallerPackageFile>
   </PropertyGroup>
-  <!-- Include optional embedded release zip if present in project root during publish -->
+  <!-- Keep the payload resource name stable so the installer can locate it in single-file builds. -->
   <ItemGroup>
-    <EmbeddedResource Include="$(InstallerPackageFile)" Condition="Exists('$(InstallerPackageFile)')" />
+    <EmbeddedResource Include="$(InstallerPackageFile)" Condition="Exists('$(InstallerPackageFile)')">
+      <LogicalName>$(RootNamespace).%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <None Include="installer-config.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="ValidateInstallerPackageForSingleFilePublish"
+          BeforeTargets="PrepareResources"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <Error Condition="!Exists('$(InstallerPackageFile)')"
+           Text="Installer payload '$(InstallerPackageFile)' was not found. Provide a current zer0talk_release.zip before publishing InstallMe.Lite." />
+  </Target>
 </Project>

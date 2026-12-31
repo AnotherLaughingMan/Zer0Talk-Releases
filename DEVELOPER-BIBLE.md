@@ -824,6 +824,7 @@ The quality gate runs a static check that blocks PRs that **introduce new bare `
 Automated workflow for building, packaging, manifest generation, and upload to `AnotherLaughingMan/Zer0Talk-Releases`:
 - Builds both Debug and Release.
 - Produces installer + zip archive.
+- Requires and validates the embedded installer payload before publishing the single-file installer.
 - Generates `update-manifest.json` with `version`, `tag`, `installerUrl`, `sha256`, and release notes URL.
 - Authenticode signs binaries (`scripts/sign-binaries.ps1`).
 
