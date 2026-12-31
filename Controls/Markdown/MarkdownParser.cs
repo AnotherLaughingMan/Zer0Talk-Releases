@@ -78,12 +78,12 @@ public sealed class MarkdownParser
                         // Add a small placeholder so layout remains stable.
                         try
                         {
-                            blocks.Add(new Paragraph 
-                            { 
-                                Inlines = new List<InlineNode> 
-                                { 
-                                    new TextInline { Text = "[Block render error]" } 
-                                } 
+                            blocks.Add(new Paragraph
+                            {
+                                Inlines = new List<InlineNode>
+                                {
+                                    new TextInline { Text = "[Block render error]" }
+                                }
                             });
                         }
                         catch { }
@@ -136,7 +136,7 @@ public sealed class MarkdownParser
     private Paragraph ConvertParagraph(ParagraphBlock paragraph)
     {
         var inlines = new List<InlineNode>();
-        
+
         if (paragraph.Inline != null)
         {
             foreach (var inline in paragraph.Inline)
@@ -151,7 +151,7 @@ public sealed class MarkdownParser
     private Heading ConvertHeading(HeadingBlock heading)
     {
         var inlines = new List<InlineNode>();
-        
+
         if (heading.Inline != null)
         {
             foreach (var inline in heading.Inline)
@@ -163,17 +163,17 @@ public sealed class MarkdownParser
         // Clamp level to valid range (1-6)
         var level = Math.Clamp(heading.Level, 1, 6);
 
-        return new Heading 
-        { 
+        return new Heading
+        {
             Level = level,
-            Inlines = inlines 
+            Inlines = inlines
         };
     }
 
     private BlockQuote ConvertBlockQuote(QuoteBlock quote)
     {
         var blocks = new List<BlockNode>();
-        
+
         try
         {
             foreach (var block in quote)
@@ -223,10 +223,10 @@ public sealed class MarkdownParser
             language = fenced.Info.Trim();
         }
 
-        return new FencedCode 
-        { 
+        return new FencedCode
+        {
             Language = language,
-            Code = codeText 
+            Code = codeText
         };
     }
 
@@ -239,7 +239,7 @@ public sealed class MarkdownParser
             if (item is ListItemBlock listItem)
             {
                 var blocks = new List<BlockNode>();
-                
+
                 foreach (var block in listItem)
                 {
                     var renderBlock = ConvertBlock(block);
@@ -253,10 +253,10 @@ public sealed class MarkdownParser
             }
         }
 
-        return new List 
-        { 
+        return new List
+        {
             IsOrdered = list.IsOrdered,
-            Items = items 
+            Items = items
         };
     }
 
@@ -355,13 +355,13 @@ public sealed class MarkdownParser
                     // Convert autolinks to plain links
                     if (!string.IsNullOrEmpty(autolink.Url))
                     {
-                        inlines.Add(new Link 
-                        { 
+                        inlines.Add(new Link
+                        {
                             Url = autolink.Url,
                             Title = null,
-                            Inlines = new List<InlineNode> 
-                            { 
-                                new TextInline { Text = autolink.Url } 
+                            Inlines = new List<InlineNode>
+                            {
+                                new TextInline { Text = autolink.Url }
                             }
                         });
                     }
@@ -402,7 +402,7 @@ public sealed class MarkdownParser
 
         // Determine emphasis style from delimiter
         string style = "italic"; // default
-        
+
         if (emphasis.DelimiterChar == '*' || emphasis.DelimiterChar == '_')
         {
             if (emphasis.DelimiterCount == 2)
@@ -423,10 +423,10 @@ public sealed class MarkdownParser
             style = "underline";
         }
 
-        return new Emphasis 
-        { 
+        return new Emphasis
+        {
             Style = style,
-            Inlines = childInlines 
+            Inlines = childInlines
         };
     }
 
@@ -458,11 +458,11 @@ public sealed class MarkdownParser
             childInlines.Insert(0, new TextInline { Text = "🖼️ " });
         }
 
-        return new Link 
-        { 
+        return new Link
+        {
             Url = link.Url ?? string.Empty,
             Title = link.Title,
-            Inlines = childInlines 
+            Inlines = childInlines
         };
     }
 
