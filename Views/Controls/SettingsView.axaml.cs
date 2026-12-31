@@ -43,7 +43,7 @@ namespace Zer0Talk.Views.Controls
         private async void SwitchProfile_Click(object? sender, RoutedEventArgs e)
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            var switcher = new ProfileSwitcherWindow { Topmost = true };
+            var switcher = new ProfileSwitcherWindow();
             await switcher.ShowDialog(owner);
         }
 

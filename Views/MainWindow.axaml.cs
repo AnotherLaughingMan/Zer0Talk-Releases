@@ -2473,7 +2473,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
 
     private async void SwitchProfile_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var switcher = new ProfileSwitcherWindow { Topmost = true };
+        var switcher = new ProfileSwitcherWindow();
         await switcher.ShowDialog(this);
     }
 

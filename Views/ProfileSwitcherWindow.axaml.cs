@@ -87,20 +87,22 @@ public partial class ProfileSwitcherWindow : Window
             return;
         }
 
+        var selectedSuffix = selected.Suffix;
+        var selectedName = selected.Name;
+        Close();
+
         var confirmed = await AppServices.Dialogs.ConfirmWarningAsync(
             "Switch profile",
-            $"Zer0Talk will restart using the '{selected.Name}' profile. Data in the current profile will remain separate.",
+            $"Zer0Talk will restart using the '{selectedName}' profile. Data in the current profile will remain separate.",
             "Switch and restart",
             "Cancel");
         if (!confirmed) return;
 
-        if (ProfileRestartService.TryRestartToProfile(selected.Suffix, RestartOwner ?? Owner, out var error))
+        if (!ProfileRestartService.TryRestartToProfile(selectedSuffix, RestartOwner ?? Owner, out var error))
         {
-            try { Close(); } catch { }
-        }
-        else if (_errorText is not null)
-        {
-            _errorText.Text = $"Could not restart with that profile: {error}";
+            await AppServices.Dialogs.ConfirmAlertAsync(
+                "Profile switch failed",
+                $"Could not restart with that profile: {error}");
         }
     }
 

@@ -258,7 +258,7 @@ namespace Zer0Talk.Views
 
         private void SwitchProfile_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            var switcher = new ProfileSwitcherWindow { Topmost = true, RestartOwner = this };
+            var switcher = new ProfileSwitcherWindow { RestartOwner = this };
             switcher.Closed += (_, _) =>
             {
                 if (!Zer0Talk.Services.ProfileRestartService.IsRestarting) Show();
