@@ -67,11 +67,15 @@ public partial class LinkPreviewService : IDisposable
     {
         if (httpClient is null)
         {
-            var handler = new HttpClientHandler
+            var handler = new SocketsHttpHandler
             {
                 AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
                 // Follow redirects manually so each hop can be SSRF-validated.
                 AllowAutoRedirect = false,
+                // Resolve and validate the actual socket destination to reduce DNS-rebinding risk.
+                ConnectCallback = ConnectToSafeAddressAsync,
+                UseProxy = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             };
             _httpClient = new HttpClient(handler, disposeHandler: true)
             {

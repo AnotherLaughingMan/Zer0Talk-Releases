@@ -20,6 +20,39 @@ namespace Zer0Talk.Services;
 
 public partial class LinkPreviewService
 {
+    private static async ValueTask<Stream> ConnectToSafeAddressAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
+    {
+        var host = context.DnsEndPoint.Host;
+        var addresses = IPAddress.TryParse(host, out var literalAddress)
+            ? new[] { literalAddress }
+            : await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
+        Exception? lastError = null;
+
+        foreach (var address in addresses)
+        {
+            if (IsPrivateOrLocalAddress(address)) continue;
+
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), cancellationToken).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (SocketException ex)
+            {
+                lastError = ex;
+                socket.Dispose();
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        throw new HttpRequestException($"No public address was available for link preview host '{host}'.", lastError);
+    }
+
     private static string BuildDisplayUrl(Uri uri)
     {
         try
@@ -121,6 +154,7 @@ public partial class LinkPreviewService
 
     private static bool IsPrivateOrLocalAddress(IPAddress ip)
     {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
         if (IPAddress.IsLoopback(ip))
         {
             return true;
@@ -134,20 +168,40 @@ public partial class LinkPreviewService
             if (bytes[0] == 169 && bytes[1] == 254) return true;
             if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
             if (bytes[0] == 192 && bytes[1] == 168) return true;
+            if (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 0) return true;
+            if (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 2) return true;
             if (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127) return true;
+            if (bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19)) return true;
+            if (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100) return true;
+            if (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113) return true;
+            if (bytes[0] == 0 || bytes[0] >= 224) return true;
             return false;
         }
 
         if (ip.AddressFamily == AddressFamily.InterNetworkV6)
         {
+            if (ip.Equals(IPAddress.IPv6Any) || ip.Equals(IPAddress.IPv6None))
+            {
+                return true;
+            }
+
             if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast)
             {
                 return true;
             }
 
             var bytes = ip.GetAddressBytes();
-            // fc00::/7 unique local addresses
-            if ((bytes[0] & 0xFE) == 0xFC)
+            // Only global-unicast IPv6 destinations are eligible for previews.
+            if ((bytes[0] & 0xE0) != 0x20)
+            {
+                return true;
+            }
+            // Teredo, benchmarking, documentation, ORCHID, and 6to4 prefixes are not public web targets.
+            if ((bytes[0] == 0x20 && bytes[1] == 0x01
+                 && ((bytes[2] == 0x00 && (bytes[3] == 0x00 || bytes[3] == 0x02 || bytes[3] == 0x20))
+                     || (bytes[2] == 0x0D && bytes[3] == 0xB8)))
+                || (bytes[0] == 0x20 && bytes[1] == 0x02)
+                || (bytes[0] == 0x3F && bytes[1] == 0xFF && (bytes[2] & 0xF0) == 0x00))
             {
                 return true;
             }

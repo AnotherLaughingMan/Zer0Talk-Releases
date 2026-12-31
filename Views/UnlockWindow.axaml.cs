@@ -21,6 +21,8 @@ namespace Zer0Talk.Views
     private bool _allowClose;
         private UnlockViewModel? _vm;
 
+        internal void AllowCloseForRestart() => _allowClose = true;
+
         private void HookViewModel(UnlockViewModel? vm)
         {
             try
@@ -214,12 +216,13 @@ namespace Zer0Talk.Views
             try { Zer0Talk.Utilities.LoggingPaths.TryWrite(Zer0Talk.Utilities.LoggingPaths.Theme, $"[{DateTime.UtcNow:O}] unlock.toggles labels=restored\n"); } catch { }
             this.Closing += (s, e) =>
             {
-                if (!_allowClose)
+                if (!_allowClose && !Zer0Talk.Services.AppServices.IsShutdownRequested)
                 {
                     try { this.Topmost = true; this.Activate(); } catch { }
                     e.Cancel = true;
                     return;
                 }
+
                 SavePlainState();
             };
             this.KeyDown += UnlockWindow_KeyDown;
@@ -251,6 +254,17 @@ namespace Zer0Talk.Views
                 }
             }
             catch { }
+        }
+
+        private void SwitchProfile_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            var switcher = new ProfileSwitcherWindow { Topmost = true, RestartOwner = this };
+            switcher.Closed += (_, _) =>
+            {
+                if (!Zer0Talk.Services.ProfileRestartService.IsRestarting) Show();
+            };
+            Hide();
+            switcher.Show();
         }
 
         private void UnlockWindow_KeyDown(object? sender, KeyEventArgs e)

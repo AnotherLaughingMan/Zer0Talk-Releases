@@ -12,6 +12,7 @@ namespace InstallMe.Lite
         private readonly InstallerConfig _config;
         private readonly InstallerLaunchOptions _launchOptions;
         private readonly bool _nonInteractiveUpdateMode;
+        private System.Drawing.Icon? _windowIcon;
         private Button _btnInstall;
         private Button _btnUninstall;
         private TextBox _txtTarget;
@@ -26,6 +27,13 @@ namespace InstallMe.Lite
         {
             _config = config;
             _launchOptions = launchOptions ?? new InstallerLaunchOptions();
+
+            try
+            {
+                _windowIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (_windowIcon != null) Icon = _windowIcon;
+            }
+            catch { }
 
             Text = $"{_config.AppDisplayName} Installer";
             Width = 740;

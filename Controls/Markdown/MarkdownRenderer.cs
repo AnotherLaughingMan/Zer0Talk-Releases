@@ -58,7 +58,7 @@ public sealed class MarkdownRenderer
             {
                 try
                 {
-                    var control = RenderBlock(block);
+                    var control = RenderBlock(block, fontSizeOverride);
                     if (control != null)
                     {
                         container.Children.Add(control);
@@ -105,13 +105,13 @@ public sealed class MarkdownRenderer
     /// <summary>
     /// Render a block-level element.
     /// </summary>
-    private Control? RenderBlock(BlockNode block)
+    private Control? RenderBlock(BlockNode block, double? fontSizeOverride = null)
     {
         try
         {
             return block switch
             {
-                Paragraph p => RenderParagraphAsTextBlock(p),
+                Paragraph p => RenderParagraphAsTextBlock(p, fontSizeOverride),
                 Heading h => RenderHeading(h),
                 BlockQuote q => RenderBlockQuote(q),
                 FencedCode c => RenderFencedCode(c),

@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>InstallMe.Lite</AssemblyName>
     <RootNamespace>InstallMe.Lite</RootNamespace>
+    <ApplicationIcon>..\Assets\Icons\Icon.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup>
     <Authors>AnotherLaughingMan</Authors>

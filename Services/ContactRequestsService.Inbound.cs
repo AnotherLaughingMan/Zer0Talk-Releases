@@ -18,16 +18,46 @@ namespace Zer0Talk.Services
         // Invoked by NetworkService on inbound frames
         public async Task OnInboundRequestAsync(string peerUid, string nonce, string displayName)
         {
-            // De-dupe: if we already have a pending request from this UID, keep earliest and ignore duplicates
             var trimmedUid = Trim(peerUid);
-            if (_uidToNonce.TryGetValue(trimmedUid, out var existingNonce))
-            {
-                if (_pendingInbound.ContainsKey(existingNonce)) return; // already tracked
-            }
+            if (string.IsNullOrWhiteSpace(trimmedUid) || string.IsNullOrWhiteSpace(nonce)) return;
+
+            var now = DateTime.UtcNow;
             var dn = string.IsNullOrWhiteSpace(displayName) ? trimmedUid : displayName;
-            var req = new PendingContactRequest(trimmedUid, nonce, dn, DateTime.UtcNow);
-            _pendingInbound[nonce] = req;
-            _uidToNonce[trimmedUid] = nonce;
+            var req = new PendingContactRequest(trimmedUid, nonce, dn, now);
+            lock (_inboundRequestGate)
+            {
+                if (_contacts.Contacts.Any(contact => string.Equals(Trim(contact.UID), trimmedUid, StringComparison.OrdinalIgnoreCase))) return;
+
+                if (_uidToNonce.TryGetValue(trimmedUid, out var existingNonce))
+                {
+                    if (_pendingInbound.ContainsKey(existingNonce)) return;
+                    _uidToNonce.TryRemove(trimmedUid, out _);
+                }
+
+                PruneInboundRequestHistory(now);
+                if (_recentInboundRequestUids.TryGetValue(trimmedUid, out var lastRequest)
+                    && (now - lastRequest) < InboundRequestUidCooldown)
+                {
+                    Utilities.Logger.Log($"Inbound contact request throttled for UID {trimmedUid}");
+                    return;
+                }
+
+                if (_pendingInbound.Count >= MaxPendingInboundRequests)
+                {
+                    Utilities.Logger.Log($"Inbound contact request dropped because pending queue reached its limit ({MaxPendingInboundRequests}).");
+                    return;
+                }
+
+                if (_recentInboundRequestUids.Count >= MaxInboundRequestHistoryEntries)
+                {
+                    Utilities.Logger.Log($"Inbound contact request dropped because UID cooldown history reached its limit ({MaxInboundRequestHistoryEntries}).");
+                    return;
+                }
+                if (!_pendingInbound.TryAdd(nonce, req)) return;
+                _uidToNonce[trimmedUid] = nonce;
+                _recentInboundRequestUids[trimmedUid] = now;
+            }
+
             try { Utilities.Logger.Log($"Inbound contact request queued from {trimmedUid} nonce={nonce}"); } catch { }
             try { if (Utilities.LoggingPaths.Enabled) Zer0Talk.Utilities.LoggingPaths.TryWrite(Zer0Talk.Utilities.LoggingPaths.UI, $"{DateTime.Now:O} [ContactRequests] OnInboundRequest queued uid={trimmedUid} nonce={nonce} count={_pendingInbound.Count}\n"); } catch { }
             // Fire event (UI will toast / panel)
@@ -39,6 +69,18 @@ namespace Zer0Talk.Services
             }
             catch { }
             await Task.CompletedTask;
+        }
+
+        private void PruneInboundRequestHistory(DateTime now)
+        {
+            var cutoff = now - (InboundRequestUidCooldown * 2);
+            foreach (var uid in _recentInboundRequestUids
+                         .Where(entry => entry.Value < cutoff)
+                         .Select(entry => entry.Key)
+                         .ToArray())
+            {
+                _recentInboundRequestUids.Remove(uid);
+            }
         }
 
         public async Task<bool> AcceptPendingAsync(string nonce)
@@ -60,12 +102,12 @@ namespace Zer0Talk.Services
                     else { if (Utilities.LoggingPaths.Enabled) Zer0Talk.Utilities.LoggingPaths.TryWrite(Zer0Talk.Utilities.LoggingPaths.UI, $"{DateTime.Now:O} [ContactRequests] PendingChanged NO-SUBSCRIBERS after accept nonce={nonce} count={_pendingInbound.Count}\n"); }
                 }
                 catch { }
-                await _net.SendContactAcceptAsync(Trim(req.Uid), nonce, CancellationToken.None);
                 var dn2 = string.IsNullOrWhiteSpace(req.DisplayName) ? Trim(req.Uid) : req.DisplayName;
                 var contact = new Models.Contact { UID = Trim(req.Uid), DisplayName = dn2, ExpectedPublicKeyHex = null, IsMutual = true };
                 _contacts.AddOrMergeContact(contact, AppServices.Passphrase);
                 try { _contacts.SetIsMutual(Trim(req.Uid), true, AppServices.Passphrase); } catch { }
                 AppServices.Peers.IncludeContacts();
+                await _net.SendContactAcceptAsync(Trim(req.Uid), nonce, CancellationToken.None);
                 // Try immediate peer verification if peer is present
                 TryImmediatePeerVerification(contact);
                 return true;

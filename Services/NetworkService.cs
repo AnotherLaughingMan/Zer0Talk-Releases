@@ -150,7 +150,18 @@ private double _relayPairWaitMsEwma = 20000;
     private const int MaxPresenceToken = 8; // 'on','idle','dnd','inv'
     private const int MaxBioBytes = 512; // max UTF-8 bytes for bio payload
     private const byte SecurityAlertFrameType = 0xE0;
+    private const byte MessageRateLimitNoticeFrameType = 0xE1;
     private const byte SecurityReasonKeyMismatch = 0x01;
+    private readonly UnverifiedContactMessageRateLimiter _unverifiedMessageRateLimiter = new();
+    private readonly ConcurrentDictionary<string, DateTime> _messageRateLimitNoticeUtc = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _messageRateLimitNoticeGate = new();
+    private readonly object _messageMutePersistenceGate = new();
+    private System.Threading.Timer? _messageMutePersistenceTimer;
+    private bool _messageMutePersistencePending;
+    private bool _messageMutePersistenceUrgent;
+    private DateTime _lastMessageMutePersistenceUtc = DateTime.MinValue;
+    private int _messageMuteStateLoaded;
+    private static readonly TimeSpan MessageMutePersistenceInterval = TimeSpan.FromSeconds(5);
 
     // [RATE-LIMITING] Connection attempt tracking per IP address
     private sealed class ConnectionAttemptTracker
@@ -435,6 +446,7 @@ private double _relayPairWaitMsEwma = 20000;
 
         public void Stop()
         {
+            FlushMessageMutePersistence();
             // Best-effort: announce going invisible before tearing down sessions (force-send 'inv')
             try
             {
@@ -1194,6 +1206,8 @@ private double _relayPairWaitMsEwma = 20000;
 
         private Task HandleInboundFrameAsync(string peerUid, Utilities.AeadTransport transport, byte[] data, CancellationToken ct)
         {
+            if (data == null || data.Length == 0) return Task.CompletedTask;
+
             // Block check: Reject all incoming frames from blocked peers
             var normalizedUid = Trim(peerUid);
             if (AppServices.Settings.Settings.BlockList?.Contains(normalizedUid) == true)
@@ -1202,13 +1216,31 @@ private double _relayPairWaitMsEwma = 20000;
                 return Task.CompletedTask;
             }
 
+            if (RequiresAcceptedContactFrame(data[0]) && !IsKnownContactUid(normalizedUid))
+            {
+                Logger.Log($"Frame type {data[0]:X2} from unaccepted peer dropped: {normalizedUid}");
+                return Task.CompletedTask;
+            }
+
             if (TryParseSecurityAlert(data, out var secReason, out var secMsg))
             {
+                if (!IsKnownContactUid(peerUid))
+                {
+                    Logger.Log($"Security alert from unaccepted peer dropped: {normalizedUid}");
+                    return Task.CompletedTask;
+                }
                 var details = string.IsNullOrWhiteSpace(secMsg)
                     ? "Remote reported a key mismatch. Conversation was stopped."
                     : secMsg;
                 NotifyKeyMismatch(peerUid, details);
                 EnforceKeyMismatchAndTerminate(peerUid, transport, details, notifyRemote: false);
+                return Task.CompletedTask;
+            }
+
+            if (data[0] == MessageRateLimitNoticeFrameType)
+            {
+                if (TryParseMessageRateLimitNotice(data, out var maxMessages, out var windowMinutes))
+                    HandleMessageRateLimitNotice(peerUid, maxMessages, windowMinutes);
                 return Task.CompletedTask;
             }
             
@@ -1348,6 +1380,7 @@ private double _relayPairWaitMsEwma = 20000;
                     Logger.Log("Invalid signature; message dropped");
                     return Task.CompletedTask;
                 }
+                if (!AcceptInboundChatMessage(peerUid)) return Task.CompletedTask;
                 var content = Encoding.UTF8.GetString(txtBytes);
                 Logger.Log($"Msg from {Trim(peerUid)} len={content.Length} id={msgId}");
                 try { ChatMessageReceived?.Invoke(peerUid, msgId, content); } catch { }
@@ -2360,11 +2393,33 @@ private double _relayPairWaitMsEwma = 20000;
                         {
                             if (TryParseSecurityAlert(data, out var secReason2, out var secMsg2))
                             {
+                                if (string.IsNullOrWhiteSpace(boundUid) || !IsKnownContactUid(boundUid))
+                                {
+                                    Logger.Log($"Security alert from unaccepted peer dropped: {boundUid ?? "unbound"}");
+                                    break;
+                                }
                                 var details = string.IsNullOrWhiteSpace(secMsg2)
                                     ? "Remote reported a key mismatch. Conversation was stopped."
                                     : secMsg2;
                                 NotifyKeyMismatch(boundUid ?? "unknown", details);
                                 break;
+                            }
+
+                            if (RequiresAcceptedContactFrame(data[0])
+                                && (string.IsNullOrWhiteSpace(boundUid)
+                                    ? data[0] != 0xA2
+                                    : !IsKnownContactUid(boundUid)))
+                            {
+                                Logger.Log($"Frame type {data[0]:X2} from unaccepted peer dropped: {boundUid ?? "unbound"}");
+                                continue;
+                            }
+
+                            if (data[0] == MessageRateLimitNoticeFrameType)
+                            {
+                                if (!string.IsNullOrWhiteSpace(boundUid)
+                                    && TryParseMessageRateLimitNotice(data, out var maxMessages, out var windowMinutes))
+                                    HandleMessageRateLimitNotice(boundUid, maxMessages, windowMinutes);
+                                continue;
                             }
 
                             if (data[0] == 0xA2 && data.Length >= 5)
@@ -2626,6 +2681,7 @@ private double _relayPairWaitMsEwma = 20000;
                                     Logger.Log("Invalid signature; message dropped");
                                     continue;
                                 }
+                                if (!AcceptInboundChatMessage(boundUid)) continue;
                                 var content = Encoding.UTF8.GetString(txtb);
                                 Logger.Log($"Msg from {boundUid} len={content.Length} id={mid}");
                                 try { ChatMessageReceived?.Invoke(boundUid, mid, content); } catch { }
@@ -3108,7 +3164,7 @@ private double _relayPairWaitMsEwma = 20000;
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(uid)) return false;
+                if (string.IsNullOrWhiteSpace(uid) || !IsKnownContactUid(uid)) return false;
                 if (len <= 0 || len > AvatarMaxBytes) return false;
 
                 // Per-peer interval
@@ -3154,6 +3210,260 @@ private double _relayPairWaitMsEwma = 20000;
                 return true;
             }
             catch { return false; }
+        }
+
+        private static bool RequiresAcceptedContactFrame(byte frameType)
+        {
+            return frameType is 0xA2 or 0xA3 or 0xD0 or 0xD1
+                || frameType == MessageRateLimitNoticeFrameType
+                || frameType is >= 0xB0 and <= 0xB7
+                || frameType is >= 0xC3 and <= 0xC6;
+        }
+
+        private bool AcceptInboundChatMessage(string peerUid)
+        {
+            if (!IsUnverifiedAcceptedContact(peerUid)) return true;
+
+            EnsureMessageMuteStateLoaded();
+            var settings = AppServices.Settings.Settings;
+            var policy = new UnverifiedContactMessageRateLimitPolicy(
+                Math.Clamp(settings.UnverifiedMessageMaxPerWindow, 1, 1000),
+                Math.Clamp(settings.UnverifiedMessageWindowMinutes, 1, 60),
+                Math.Clamp(settings.UnverifiedMessageMuteThreshold, 1, 1000),
+                Math.Clamp(settings.UnverifiedMessageMuteBaseHours, 1, 8760),
+                Math.Clamp(settings.UnverifiedMessageMuteAdditionalHours, 0, 8760));
+            var normalizedUid = Trim(peerUid);
+            var decision = _unverifiedMessageRateLimiter.Evaluate(normalizedUid, DateTime.UtcNow, policy);
+            if (decision.NotifySender)
+                _ = SendMessageRateLimitNoticeAsync(peerUid, policy);
+
+            if (decision.MuteUntilUtc.HasValue && (decision.MuteStarted || decision.MuteExtended))
+                UpdatePersistedPeerMute(normalizedUid, decision.MuteUntilUtc, persistImmediately: decision.MuteStarted);
+            else if (decision.MuteExpired)
+                UpdatePersistedPeerMute(normalizedUid, null, persistImmediately: false);
+
+            if (decision.MuteStarted)
+            {
+                const string fallback = "An unverified contact was muted for {0} hour(s) after repeated message-rate violations.";
+                var template = AppServices.Localization.GetString("Notifications.UnverifiedPeerMuted", fallback);
+                string body;
+                try { body = string.Format(System.Globalization.CultureInfo.CurrentCulture, template, policy.BaseMuteHours); }
+                catch (FormatException ex)
+                {
+                    Logger.Log($"Invalid localized mute-notice format: {ex.Message}");
+                    body = string.Format(System.Globalization.CultureInfo.CurrentCulture, fallback, policy.BaseMuteHours);
+                }
+                try
+                {
+                    AppServices.Notifications.PostNotice(Models.NotificationType.Warning, body,
+                        originUid: normalizedUid, fullBody: body, isPersistent: false, playAudio: false);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"Failed to post unverified peer mute notice: {ex.Message}");
+                }
+                SafeNetLogThrottled($"unverified-message-muted:{normalizedUid}", TimeSpan.FromMinutes(1),
+                    $"unverified contact temporarily muted | peer={normalizedUid} | baseHours={policy.BaseMuteHours} | addedHours={policy.AdditionalMuteHours}");
+            }
+
+            if (!decision.Accepted)
+            {
+                SafeNetLogThrottled($"unverified-message-capped:{normalizedUid}", TimeSpan.FromSeconds(30),
+                    $"unverified contact message dropped by rate limit | peer={normalizedUid}");
+            }
+            return decision.Accepted;
+        }
+
+        private static bool IsUnverifiedAcceptedContact(string peerUid)
+        {
+            try
+            {
+                var normalized = Trim(peerUid);
+                var contact = AppServices.Contacts.Contacts.FirstOrDefault(candidate =>
+                    string.Equals(Trim(candidate.UID ?? string.Empty), normalized, StringComparison.OrdinalIgnoreCase));
+                return contact != null && !contact.IsVerified && !contact.PublicKeyVerified;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void EnsureMessageMuteStateLoaded()
+        {
+            if (string.IsNullOrWhiteSpace(AppServices.Passphrase)
+                || Interlocked.CompareExchange(ref _messageMuteStateLoaded, 1, 0) != 0)
+                return;
+
+            try
+            {
+                var persistedMutes = AppServices.Settings.Settings.UnverifiedContactMuteUntilUtc;
+                if (persistedMutes is null) return;
+                foreach (var entry in persistedMutes)
+                    _unverifiedMessageRateLimiter.RestoreMute(Trim(entry.Key), entry.Value);
+            }
+            catch (Exception ex)
+            {
+                Interlocked.Exchange(ref _messageMuteStateLoaded, 0);
+                Logger.Log($"Failed to load persisted peer mute state: {ex.Message}");
+            }
+        }
+
+        private void UpdatePersistedPeerMute(string peerUid, DateTime? muteUntilUtc, bool persistImmediately)
+        {
+            var uid = Trim(peerUid);
+            lock (_messageMutePersistenceGate)
+            {
+                var current = AppServices.Settings.Settings.UnverifiedContactMuteUntilUtc
+                    ?? new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                var updated = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in current)
+                {
+                    var currentUid = Trim(entry.Key);
+                    if (string.IsNullOrWhiteSpace(currentUid)) continue;
+                    if (!updated.TryGetValue(currentUid, out var priorUntil) || entry.Value > priorUntil)
+                        updated[currentUid] = entry.Value;
+                }
+                if (muteUntilUtc.HasValue)
+                    updated[uid] = muteUntilUtc.Value.Kind == DateTimeKind.Utc ? muteUntilUtc.Value : muteUntilUtc.Value.ToUniversalTime();
+                else
+                    updated.Remove(uid);
+
+                AppServices.Settings.Settings.UnverifiedContactMuteUntilUtc = updated;
+                _messageMutePersistencePending = true;
+                _messageMutePersistenceUrgent |= persistImmediately;
+                ScheduleMessageMutePersistenceLocked();
+            }
+        }
+
+        private void ScheduleMessageMutePersistenceLocked(TimeSpan? delayOverride = null)
+        {
+            var delay = delayOverride ?? (_messageMutePersistenceUrgent || _lastMessageMutePersistenceUtc == DateTime.MinValue
+                ? TimeSpan.Zero
+                : MessageMutePersistenceInterval - (DateTime.UtcNow - _lastMessageMutePersistenceUtc));
+            if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
+
+            if (_messageMutePersistenceTimer == null)
+            {
+                _messageMutePersistenceTimer = new System.Threading.Timer(
+                    _ => FlushMessageMutePersistence(), null, delay, Timeout.InfiniteTimeSpan);
+            }
+            else
+            {
+                _messageMutePersistenceTimer.Change(delay, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        private void FlushMessageMutePersistence()
+        {
+            lock (_messageMutePersistenceGate)
+            {
+                if (!_messageMutePersistencePending) return;
+                _messageMutePersistencePending = false;
+                _messageMutePersistenceUrgent = false;
+                _messageMutePersistenceTimer?.Dispose();
+                _messageMutePersistenceTimer = null;
+            }
+
+            var passphrase = AppServices.Passphrase;
+            var saved = !string.IsNullOrWhiteSpace(passphrase) && AppServices.Settings.TrySave(passphrase);
+            lock (_messageMutePersistenceGate)
+            {
+                if (saved)
+                {
+                    _lastMessageMutePersistenceUtc = DateTime.UtcNow;
+                    if (_messageMutePersistencePending)
+                        ScheduleMessageMutePersistenceLocked();
+                    return;
+                }
+
+                _messageMutePersistencePending = true;
+                SafeNetLogThrottled("peer-mute-persistence-failed", TimeSpan.FromMinutes(1),
+                    "failed to persist peer mute state; retries will continue");
+                ScheduleMessageMutePersistenceLocked(TimeSpan.FromSeconds(15));
+            }
+        }
+
+        private async Task SendMessageRateLimitNoticeAsync(string peerUid, UnverifiedContactMessageRateLimitPolicy policy)
+        {
+            try
+            {
+                var frame = BuildMessageRateLimitNoticeFrame(policy.MaxMessagesPerWindow, policy.WindowMinutes);
+                var sent = await TrySendEncryptedAsync(peerUid, frame, CancellationToken.None).ConfigureAwait(false);
+                if (!sent)
+                    SafeNetLogThrottled($"unverified-message-notice-send:{Trim(peerUid)}", TimeSpan.FromMinutes(1),
+                        $"unverified message rate-limit notice could not be sent | peer={Trim(peerUid)}");
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Failed to send message rate-limit notice to {Trim(peerUid)}: {ex.Message}");
+            }
+        }
+
+        private void HandleMessageRateLimitNotice(string peerUid, int maxMessagesPerWindow, int windowMinutes)
+        {
+            var normalized = Trim(peerUid);
+            var now = DateTime.UtcNow;
+            lock (_messageRateLimitNoticeGate)
+            {
+                if (_messageRateLimitNoticeUtc.TryGetValue(normalized, out var lastNotice)
+                    && now - lastNotice < TimeSpan.FromMinutes(1))
+                    return;
+                _messageRateLimitNoticeUtc[normalized] = now;
+            }
+
+            const string fallback = "The recipient's cap is {0} message(s) every {1} minute(s). Excess messages are dropped; wait before sending more.";
+            var template = AppServices.Localization.GetString("Notifications.MessageRateLimited", fallback);
+            string body;
+            try { body = string.Format(System.Globalization.CultureInfo.CurrentCulture, template, maxMessagesPerWindow, windowMinutes); }
+            catch (FormatException ex)
+            {
+                Logger.Log($"Invalid localized message-rate notice format: {ex.Message}");
+                body = string.Format(System.Globalization.CultureInfo.CurrentCulture, fallback, maxMessagesPerWindow, windowMinutes);
+            }
+            try
+            {
+                AppServices.Notifications.PostNotice(Models.NotificationType.Warning, body,
+                    originUid: normalized, fullBody: body, isPersistent: false, playAudio: false);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Failed to post message rate-limit notice for {normalized}: {ex.Message}");
+            }
+        }
+
+        private static byte[] BuildMessageRateLimitNoticeFrame(int maxMessagesPerWindow, int windowMinutes)
+        {
+            var frame = new byte[5];
+            frame[0] = MessageRateLimitNoticeFrameType;
+            BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(1, 2), (ushort)maxMessagesPerWindow);
+            BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(3, 2), (ushort)windowMinutes);
+            return frame;
+        }
+
+        private static bool TryParseMessageRateLimitNotice(byte[] data, out int maxMessagesPerWindow, out int windowMinutes)
+        {
+            maxMessagesPerWindow = 0;
+            windowMinutes = 0;
+            if (data.Length != 5 || data[0] != MessageRateLimitNoticeFrameType) return false;
+            maxMessagesPerWindow = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(1, 2));
+            windowMinutes = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(3, 2));
+            return maxMessagesPerWindow is >= 1 and <= 1000 && windowMinutes is >= 1 and <= 60;
+        }
+
+        private static bool IsKnownContactUid(string uid)
+        {
+            if (string.IsNullOrWhiteSpace(uid)) return false;
+            try
+            {
+                var normalized = Trim(uid);
+                return AppServices.Contacts.Contacts.Any(contact =>
+                    string.Equals(Trim(contact.UID ?? string.Empty), normalized, StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static async Task WriteFrame(System.IO.Stream ns, byte[] payload, CancellationToken ct)

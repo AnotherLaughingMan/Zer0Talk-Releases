@@ -155,8 +155,25 @@ namespace Zer0Talk.ViewModels
                 {
                     // Set passphrase now so any immediate container operations use the right key
                     AppServices.Passphrase = pass;
+                    ProfilePassphraseBackupResult? backupResult = null;
+                    try
+                    {
+                        backupResult = ProfilePassphraseBackupService.SaveForCurrentProfile(pass);
+                        if (!backupResult.Succeeded)
+                        {
+                            AppServices.Notifications.PostNotice(
+                                Zer0Talk.Models.NotificationType.Warning,
+                                "Profile passphrase backup could not be updated.",
+                                isPersistent: true,
+                                playAudio: false);
+                        }
+                    }
+                    catch (Exception backupException)
+                    {
+                        Zer0Talk.Utilities.Logger.Warning($"Profile passphrase backup update failed: {backupException.Message}", source: nameof(ProfilePassphraseBackupService), categoryOverride: "profile");
+                    }
                     // Show modal passphrase dialog with copy/save options
-                    await AppServices.Dialogs.ShowPassphraseDialogAsync(pass);
+                    await AppServices.Dialogs.ShowPassphraseDialogAsync(pass, backupResult);
                 }
                 // Close regardless (account is created if passphrase was returned or already existed)
                 CloseRequested?.Invoke(this, EventArgs.Empty);

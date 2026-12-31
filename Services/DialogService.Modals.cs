@@ -2,15 +2,12 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 
 using Zer0Talk.Utilities;
@@ -19,8 +16,6 @@ namespace Zer0Talk.Services
 {
     public partial class DialogService
     {
-        private static readonly string[] TextFilePatterns = { "*.txt" };
-
         // Simple text prompt dialog returning edited text or null if cancelled
         public async Task<string?> PromptAsync(string title, string initialText)
         {
@@ -614,10 +609,12 @@ namespace Zer0Talk.Services
             catch { }
         }
 
-        public async Task ShowPassphraseDialogAsync(string passphrase)
+        public async Task ShowPassphraseDialogAsync(string passphrase, ProfilePassphraseBackupResult? backupResult = null)
         {
             var lifetime = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
             if (lifetime?.MainWindow is not Window owner) return;
+
+            backupResult ??= ProfilePassphraseBackupService.SaveForCurrentProfile(passphrase);
 
             var tb = new TextBox
             {
@@ -628,8 +625,20 @@ namespace Zer0Talk.Services
             ToolTip.SetTip(tb, "Store this passphrase securely. Anyone with it can access your account.");
 
             var copyBtn = new Button { Content = "Copy" };
-            var saveBtn = new Button { Content = "Save" };
+            var saveBtn = new Button { Content = "Update profile backup" };
             var okBtn = new Button { Content = "Done", IsDefault = true };
+            var backupWarning = AppServices.Localization.GetString(
+                "Unlock.PassphraseBackupWarning",
+                "The profile-named plaintext backup in Documents is temporary. Move it to offline cold storage, or write the passphrase on paper and store it securely. Documents is only temporary.");
+            var backupStatus = new TextBlock
+            {
+                Text = backupResult.Succeeded
+                    ? $"{backupWarning}\n\nTemporary backup file: {backupResult.Path}"
+                    : $"{backupWarning}\n\nBackup file was not saved: {backupResult.Error}. Write down the passphrase and store it securely.",
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                MaxWidth = 600,
+                Opacity = 0.8
+            };
 
             var dialog = new Window
             {
@@ -657,6 +666,7 @@ namespace Zer0Talk.Services
                             MaxWidth = 600
                         },
                         tb,
+                        backupStatus,
                         new StackPanel
                         {
                             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -674,54 +684,14 @@ namespace Zer0Talk.Services
                 catch { }
             };
 
-            saveBtn.Click += async (_, __) =>
+            saveBtn.Click += (_, __) =>
             {
-                try
+                var result = ProfilePassphraseBackupService.SaveForCurrentProfile(passphrase);
+                if (result.Succeeded)
                 {
-                    var dir = Zer0Talk.Utilities.AppDataPaths.Root;
-                    Directory.CreateDirectory(dir);
-                    IStorageFolder? start = null;
-                    try { start = await dialog.StorageProvider.TryGetFolderFromPathAsync(dir); } catch { }
-                    var file = await dialog.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-                    {
-                        Title = "Save passphrase",
-                        SuggestedStartLocation = start,
-                        SuggestedFileName = OperatingSystem.IsWindows() ? "passphrase.dpapi.txt" : "passphrase.txt",
-                        FileTypeChoices = new[] { new FilePickerFileType("Text Files") { Patterns = TextFilePatterns } }
-                    });
-                    if (file != null)
-                    {
-                        await using var stream = await file.OpenWriteAsync();
-                        await using var writer = new StreamWriter(stream);
-                        if (OperatingSystem.IsWindows())
-                        {
-                            var passBytes = Encoding.UTF8.GetBytes(passphrase);
-                            try
-                            {
-                                var protectedBytes = ProtectedData.Protect(passBytes, optionalEntropy: null, scope: DataProtectionScope.CurrentUser);
-                                try
-                                {
-                                    await writer.WriteAsync("Zer0Talk-DPAPI-v1\n");
-                                    await writer.WriteAsync(Convert.ToBase64String(protectedBytes));
-                                }
-                                finally
-                                {
-                                    CryptographicOperations.ZeroMemory(protectedBytes);
-                                }
-                            }
-                            finally
-                            {
-                                CryptographicOperations.ZeroMemory(passBytes);
-                            }
-                        }
-                        else
-                        {
-                            await writer.WriteAsync(passphrase);
-                        }
-                        await writer.FlushAsync();
-                    }
+                    backupStatus.Text = $"{backupWarning}\n\nTemporary backup file: {result.Path}";
                 }
-                catch { }
+                else backupStatus.Text = $"{backupWarning}\n\nBackup file was not saved: {result.Error}. Write down the passphrase and store it securely.";
             };
 
             okBtn.Click += (_, __) => dialog.Close();

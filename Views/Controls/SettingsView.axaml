@@ -129,6 +129,15 @@
         <StackPanel Margin="8" Spacing="16">
           <TextBlock Text="{Binding LocalizedGeneral}" FontWeight="SemiBold" FontSize="18"/>
 
+          <Border Classes="general-card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="general-section-title" Text="User profiles"/>
+              <TextBlock Text="Profiles keep contacts, identity, messages, and settings separate. Switching restarts Zer0Talk."
+                         TextWrapping="Wrap" Foreground="{DynamicResource App.SecondaryText}"/>
+              <Button Content="Switch or create profile…" Click="SwitchProfile_Click" HorizontalAlignment="Left"/>
+            </StackPanel>
+          </Border>
+
           <!-- Presence Defaults -->
           <Border Classes="general-card">
             <StackPanel Spacing="8">
@@ -293,6 +302,17 @@
                                ShowButtonSpinner="True"/>
                 <TextBlock Grid.Column="4" Text="{Binding LocalizedDaysZeroOff}" FontSize="11" Opacity="0.7" VerticalAlignment="Center"/>
               </Grid>
+
+              <StackPanel Spacing="8" Margin="0,10,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="Back Up Contacts Now" Click="CreateContactsBackup_Click"/>
+                  <Button Content="Verify Contact Backups" Click="VerifyContactsBackups_Click"/>
+                  <Button Content="Restore Latest Verified" Click="RestoreContactsBackup_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="ContactBackupOperationStatus" FontSize="11"
+                           Foreground="{DynamicResource App.SecondaryText}"
+                           TextWrapping="Wrap"/>
+              </StackPanel>
             </StackPanel>
           </Border>
 
@@ -391,6 +411,44 @@
                   <TextBlock Text="{Binding LocalizedHideInappropriateAvatarsGlobally}" FontWeight="Medium"/>
                   <TextBlock Text="{Binding LocalizedHideInappropriateAvatarsGloballyHelp}" FontSize="11" Foreground="{DynamicResource App.SecondaryText}" TextWrapping="Wrap"/>
                 </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Message abuse protection -->
+          <Border Classes="general-card">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="general-section-title" Text="{Binding LocalizedMessageAbuseProtectionTitle}"/>
+              <TextBlock Text="{Binding LocalizedMessageAbuseProtectionHelp}"
+                         TextWrapping="Wrap"
+                         FontSize="12"
+                         Foreground="{DynamicResource App.SecondaryText}"/>
+              <Grid ColumnDefinitions="*,120" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding LocalizedMessageRateLimitPerWindow}" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Row="0" Grid.Column="1"
+                               Value="{Binding UnverifiedMessageMaxPerWindow, Mode=TwoWay}"
+                               Minimum="1" Maximum="1000" Increment="1" FormatString="F0"
+                               ShowButtonSpinner="False" Width="120" HorizontalAlignment="Left"/>
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding LocalizedMessageRateWindowMinutes}" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Row="1" Grid.Column="1"
+                               Value="{Binding UnverifiedMessageWindowMinutes, Mode=TwoWay}"
+                               Minimum="1" Maximum="60" Increment="1" FormatString="F0"
+                               ShowButtonSpinner="False" Width="120" HorizontalAlignment="Left"/>
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding LocalizedMessageMuteThresholdAttempts}" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Row="2" Grid.Column="1"
+                               Value="{Binding UnverifiedMessageMuteThreshold, Mode=TwoWay}"
+                               Minimum="1" Maximum="1000" Increment="1" FormatString="F0"
+                               ShowButtonSpinner="False" Width="120" HorizontalAlignment="Left"/>
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding LocalizedMessageMuteBaseHours}" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Row="3" Grid.Column="1"
+                               Value="{Binding UnverifiedMessageMuteBaseHours, Mode=TwoWay}"
+                               Minimum="1" Maximum="8760" Increment="1" FormatString="F0"
+                               ShowButtonSpinner="False" Width="120" HorizontalAlignment="Left"/>
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding LocalizedMessageMuteAdditionalHours}" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Row="4" Grid.Column="1"
+                               Value="{Binding UnverifiedMessageMuteAdditionalHours, Mode=TwoWay}"
+                               Minimum="0" Maximum="8760" Increment="1" FormatString="F0"
+                               ShowButtonSpinner="False" Width="120" HorizontalAlignment="Left"/>
               </Grid>
             </StackPanel>
           </Border>

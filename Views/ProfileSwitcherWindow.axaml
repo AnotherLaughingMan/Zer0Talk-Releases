@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Zer0Talk.Views.ProfileSwitcherWindow"
+        Title="Zer0Talk Profiles"
+        Width="460"
+        Height="300"
+        MinWidth="420"
+        MinHeight="280"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        Topmost="True"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="36"
+        Background="{DynamicResource App.Background}"
+        Foreground="{DynamicResource App.ForegroundPrimary}">
+  <Grid RowDefinitions="36,*">
+    <Border Grid.Row="0" Padding="6" Background="{DynamicResource App.Surface}"
+            BorderBrush="{DynamicResource App.Border}" BorderThickness="0,0,0,1"
+            PointerPressed="DragBar_PointerPressed">
+      <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+        <TextBlock Text="Zer0Talk Profiles" FontSize="15" FontWeight="SemiBold"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Button Grid.Column="1" Classes="icon-button" Content="×" Click="Close_Click"
+                ToolTip.Tip="Close" MinWidth="28" MinHeight="24" Padding="4,0"/>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Margin="0" Padding="16" Background="{DynamicResource App.Background}"
+            BorderBrush="{DynamicResource App.Border}" BorderThickness="1">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+    <StackPanel Grid.Row="0" Spacing="4">
+      <TextBlock Text="Choose a profile" FontSize="18" FontWeight="SemiBold"/>
+      <TextBlock Text="Switching restarts Zer0Talk. Each profile uses separate contacts, identity, messages, and settings."
+                 TextWrapping="Wrap" Opacity="0.8"/>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1" Spacing="6">
+      <TextBlock Text="Profiles"/>
+      <ComboBox x:Name="ProfilesCombo"/>
+      <TextBlock x:Name="ProfilePathText" FontSize="11" Opacity="0.7" TextWrapping="Wrap"/>
+    </StackPanel>
+
+    <Border Grid.Row="2" Height="1" Background="{DynamicResource App.Border}"/>
+
+    <StackPanel Grid.Row="3" Spacing="6" VerticalAlignment="Top">
+      <TextBlock Text="Create an empty profile" FontWeight="SemiBold"/>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBox x:Name="NewProfileNameBox" Watermark="Profile name (letters, numbers, - or _)"/>
+        <Button Grid.Column="1" Content="Create" Click="CreateProfile_Click"/>
+      </Grid>
+      <TextBlock x:Name="ErrorText" Foreground="#F66" TextWrapping="Wrap"/>
+    </StackPanel>
+
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Cancel" Click="Cancel_Click"/>
+      <Button Content="Switch and restart" IsDefault="True" Click="SwitchProfile_Click"/>
+    </StackPanel>
+  </Grid>
+    </Border>
+  </Grid>
+</Window>

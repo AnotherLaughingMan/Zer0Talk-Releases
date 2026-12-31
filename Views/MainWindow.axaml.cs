@@ -400,36 +400,33 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         };
         // Close Full Profile overlay via Esc from the window scope
         this.AddHandler(InputElement.KeyDownEvent, OnWindowKeyDownForOverlays, RoutingStrategies.Tunnel);
-        // Set top-bar app icon with fallback to embedded resource
+        // Set the window/taskbar icon and the custom title-bar image from the shared app artwork.
         this.Opened += (_, __) =>
         {
             try
             {
                 var img = this.FindControl<Image>("TitleAppIcon");
+                var iconsDirectory = Path.Combine(AppContext.BaseDirectory, "Assets", "Icons");
+                var icoPath = Path.Combine(iconsDirectory, "Icon.ico");
+                if (File.Exists(icoPath))
+                {
+                    try { Icon = new WindowIcon(icoPath); }
+                    catch (Exception ex) { Zer0Talk.Utilities.Logger.Warning($"Could not load app window icon: {ex.Message}", source: nameof(MainWindow)); }
+                }
+
                 if (img is null) return;
-
-                try
+                var pngPath = Path.Combine(iconsDirectory, "Icon.png");
+                if (File.Exists(pngPath))
                 {
-                    // Try direct file path first
-                    var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Icons", "Icon.ico");
-                    if (File.Exists(iconPath))
-                    {
-                        using var fs = File.OpenRead(iconPath);
-                        img.Source = new Avalonia.Media.Imaging.Bitmap(fs);
-                        return;
-                    }
-                }
-                catch { }
-
-                try
-                {
-                    // Fallback to embedded resource
-                    using var stream = AssetLoader.Open(new Uri("avares://Zer0Talk/Assets/Icons/Icon.ico"));
+                    using var stream = File.OpenRead(pngPath);
                     img.Source = new Avalonia.Media.Imaging.Bitmap(stream);
+                    return;
                 }
-                catch { }
+
+                using var resourceStream = AssetLoader.Open(new Uri("avares://Zer0Talk/Assets/Icons/Icon.png"));
+                img.Source = new Avalonia.Media.Imaging.Bitmap(resourceStream);
             }
-            catch { }
+            catch (Exception ex) { Zer0Talk.Utilities.Logger.Warning($"Could not load app title-bar icon: {ex.Message}", source: nameof(MainWindow)); }
         };
         // Log that the avatar mini-menu is restored
         try { InteractionLogger.Log("[AvatarMenu] Initialized mini-menu on avatar"); } catch { }
@@ -2418,8 +2415,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
             }
 
             FlushConversationReadStateForTransition();
-            // Perform graceful shutdown of services (idempotent, safe to call once).
+            // Stop producers before waiting for queued contact writes, so no new save is queued afterward.
             try { AppServices.Shutdown(); } catch { }
+            if (!AppServices.Contacts.FlushPendingSaves())
+            {
+                Logger.Warning("One or more queued contact saves failed during shutdown.", source: nameof(MainWindow), categoryOverride: "contacts");
+            }
         }
         catch { }
         finally
@@ -2468,6 +2469,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
     private void SettingsMenu_AllSettings_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         ShowSettingsOverlay();
+    }
+
+    private async void SwitchProfile_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var switcher = new ProfileSwitcherWindow { Topmost = true };
+        await switcher.ShowDialog(this);
     }
 
     private void SettingsMenu_Monitoring_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

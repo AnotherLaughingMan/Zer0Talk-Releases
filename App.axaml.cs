@@ -281,6 +281,7 @@ public partial class App : Application
                         TryWriteErrorTxt("Auto-unlock attempt", null);
                         var acc = AppServices.Accounts.LoadAccount(remembered);
                         AppServices.Passphrase = remembered;
+                        SaveProfilePassphraseBackup(remembered);
                         SafeStartupLog("ShowAppropriateWindow.AutoLogin.AccountLoaded");
 
                         // Load persisted settings after account decrypt so language/theme/user prefs are restored.
@@ -569,12 +570,8 @@ public partial class App : Application
     
     private static void SetupPostInitialization(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        // Security hygiene: move any plaintext passphrase.txt out of AppData to Documents.
-        try
-        {
-            _ = DetectAndRelocateLegacyPassphraseFileAsync();
-        }
-        catch { }
+        try { UserProfileManager.SetLastUsedProfile(AppDataPaths.ProfileSuffix); }
+        catch (Exception ex) { Logger.Warning($"Could not persist last-used profile: {ex.Message}", source: nameof(UserProfileManager), categoryOverride: "profile"); }
 
         // Set up network config change handling
         try
@@ -658,79 +655,28 @@ public partial class App : Application
         }
     }
 
-    private static async Task DetectAndRelocateLegacyPassphraseFileAsync()
+    private static void SaveProfilePassphraseBackup(string passphrase)
     {
         try
         {
-            var appDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (string.IsNullOrWhiteSpace(appDataRoot))
+            var result = ProfilePassphraseBackupService.SaveForCurrentProfile(passphrase);
+            if (result.Succeeded)
             {
+                Logger.Log($"Profile passphrase backup updated: {result.Path}");
                 return;
             }
 
-            var insecurePath = Path.Combine(appDataRoot, "Zer0Talk", "passphrase.txt");
-            if (!File.Exists(insecurePath))
-            {
-                return;
-            }
-
-            var docsRoot = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            if (string.IsNullOrWhiteSpace(docsRoot))
-            {
-                return;
-            }
-
-            var safeFolder = Path.Combine(docsRoot, "Zer0Talk");
-            Directory.CreateDirectory(safeFolder);
-
-            var targetPath = Path.Combine(safeFolder, "passphrase.txt");
-            if (File.Exists(targetPath))
-            {
-                var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-                targetPath = Path.Combine(safeFolder, $"passphrase-{timestamp}.txt");
-            }
-
-            try
-            {
-                File.Move(insecurePath, targetPath, overwrite: false);
-            }
-            catch
-            {
-                // Fallback for edge cases (lock/cross-volume behavior): copy then remove source.
-                File.Copy(insecurePath, targetPath, overwrite: false);
-                try { File.Delete(insecurePath); } catch { }
-            }
-
-            try
-            {
-                Logger.Log($"Security: moved plaintext passphrase file from AppData to Documents: {targetPath}");
-            }
-            catch { }
-
-            var message =
-                "For your security, Zer0Talk found passphrase.txt in AppData\\Roaming\\Zer0Talk and moved it to a safer location.\n\n" +
-                "New location:\n" + targetPath + "\n\n" +
-                "Please keep this file private and do not store passphrase files in the Zer0Talk AppData folder.";
-
-            try
-            {
-                AppServices.Notifications.PostNotice(
-                    Zer0Talk.Models.NotificationType.Warning,
-                    "Passphrase file was moved to Documents\\Zer0Talk for security.",
-                    originUid: null,
-                    fullBody: message,
-                    isPersistent: true,
-                    playAudio: false);
-            }
-            catch { }
-
-            try
-            {
-                await AppServices.Dialogs.ShowWarningAsync("Passphrase File Moved", message, 10000);
-            }
-            catch { }
+            Logger.Warning($"Profile passphrase backup could not be updated: {result.Error}", source: nameof(ProfilePassphraseBackupService), categoryOverride: "profile");
+            AppServices.Notifications.PostNotice(
+                Zer0Talk.Models.NotificationType.Warning,
+                "Profile passphrase backup could not be updated.",
+                isPersistent: true,
+                playAudio: false);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Profile state or passphrase backup update failed: {ex.Message}", source: nameof(ProfilePassphraseBackupService), categoryOverride: "profile");
+        }
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -738,7 +684,6 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // Ensure AppData root is migrated (old name -> Zer0Talk) before any storage access
-            try { Zer0Talk.Utilities.AppDataPaths.MigrateIfNeeded(); } catch { }
             // Clean legacy transient cache under old root if present
             try
             {

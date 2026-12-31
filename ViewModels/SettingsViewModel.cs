@@ -169,6 +169,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
         nameof(LockOnMinimize),
         nameof(LockBlurRadius),
         nameof(BlockScreenCapture),
+        nameof(UnverifiedMessageMaxPerWindow),
+        nameof(UnverifiedMessageWindowMinutes),
+        nameof(UnverifiedMessageMuteThreshold),
+        nameof(UnverifiedMessageMuteBaseHours),
+        nameof(UnverifiedMessageMuteAdditionalHours),
         nameof(HideNotificationPreviews),
         nameof(ShowPublicKeys),
         nameof(StreamerMode),
@@ -355,6 +360,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
     private bool _baseLockOnMinimize;
     private int _baseLockBlurRadius;
     private bool _baseBlockScreenCapture;
+    private int _baseUnverifiedMessageMaxPerWindow = 5;
+    private int _baseUnverifiedMessageWindowMinutes = 1;
+    private int _baseUnverifiedMessageMuteThreshold = 10;
+    private int _baseUnverifiedMessageMuteBaseHours = 1;
+    private int _baseUnverifiedMessageMuteAdditionalHours = 1;
     private bool _baseShowPublicKeys;
     private bool _baseStreamerMode;
     private bool _baseHideInappropriateAvatarsGlobally;
@@ -491,6 +501,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
             AutoLockMinutes = Math.Max(0, settings.AutoLockMinutes);
             LockOnMinimize = settings.LockOnMinimize;
             BlockScreenCapture = settings.BlockScreenCapture;
+            UnverifiedMessageMaxPerWindow = Math.Clamp(settings.UnverifiedMessageMaxPerWindow, 1, 1000);
+            UnverifiedMessageWindowMinutes = Math.Clamp(settings.UnverifiedMessageWindowMinutes, 1, 60);
+            UnverifiedMessageMuteThreshold = Math.Clamp(settings.UnverifiedMessageMuteThreshold, 1, 1000);
+            UnverifiedMessageMuteBaseHours = Math.Clamp(settings.UnverifiedMessageMuteBaseHours, 1, 8760);
+            UnverifiedMessageMuteAdditionalHours = Math.Clamp(settings.UnverifiedMessageMuteAdditionalHours, 0, 8760);
             HideNotificationPreviews = settings.HideNotificationPreviews;
             ShowPublicKeys = settings.ShowPublicKeys;
             HideInappropriateAvatarsGlobally = settings.HideInappropriateAvatarsGlobally;
@@ -814,6 +829,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
             LockOnMinimize = s.LockOnMinimize;
             ShowPublicKeys = s.ShowPublicKeys;
             BlockScreenCapture = s.BlockScreenCapture;
+            UnverifiedMessageMaxPerWindow = Math.Clamp(s.UnverifiedMessageMaxPerWindow, 1, 1000);
+            UnverifiedMessageWindowMinutes = Math.Clamp(s.UnverifiedMessageWindowMinutes, 1, 60);
+            UnverifiedMessageMuteThreshold = Math.Clamp(s.UnverifiedMessageMuteThreshold, 1, 1000);
+            UnverifiedMessageMuteBaseHours = Math.Clamp(s.UnverifiedMessageMuteBaseHours, 1, 8760);
+            UnverifiedMessageMuteAdditionalHours = Math.Clamp(s.UnverifiedMessageMuteAdditionalHours, 0, 8760);
             StreamerMode = s.StreamerMode;
             ShowInSystemTray = s.ShowInSystemTray;
             MinimizeToTray = s.MinimizeToTray;
@@ -2249,6 +2269,13 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public string LocalizedScreenCaptureWarning => Services.AppServices.Localization.GetString("Settings.ScreenCaptureWarning", "Windows-only; older/legacy capture tools may not honor this.");
     public string LocalizedHideNotificationPreviews => Services.AppServices.Localization.GetString("Settings.HideNotificationPreviews", "Hide message previews in notifications");
     public string LocalizedHideNotificationPreviewsHelp => Services.AppServices.Localization.GetString("Settings.HideNotificationPreviewsHelp", "Show only the sender and a generic message notice outside the conversation.");
+    public string LocalizedMessageAbuseProtectionTitle => Services.AppServices.Localization.GetString("Settings.MessageAbuseProtectionTitle", "Unverified-contact message protection");
+    public string LocalizedMessageAbuseProtectionHelp => Services.AppServices.Localization.GetString("Settings.MessageAbuseProtectionHelp", "Applies to accepted contacts that are not verified. Excess messages are dropped. After the threshold, the receiver mutes the peer for the base duration; each further message attempt during the mute adds the configured hours. Active mutes are stored in this encrypted profile.");
+    public string LocalizedMessageRateLimitPerWindow => Services.AppServices.Localization.GetString("Settings.MessageRateLimitPerWindow", "Messages allowed per window");
+    public string LocalizedMessageRateWindowMinutes => Services.AppServices.Localization.GetString("Settings.MessageRateWindowMinutes", "Window (minutes)");
+    public string LocalizedMessageMuteThresholdAttempts => Services.AppServices.Localization.GetString("Settings.MessageMuteThresholdAttempts", "Excess attempts before mute");
+    public string LocalizedMessageMuteBaseHours => Services.AppServices.Localization.GetString("Settings.MessageMuteBaseHours", "Base mute duration (hours; minimum 1)");
+    public string LocalizedMessageMuteAdditionalHours => Services.AppServices.Localization.GetString("Settings.MessageMuteAdditionalHours", "Additional hours per further attempt (0 disables extension)");
     public string LocalizedKeyVisibility => Services.AppServices.Localization.GetString("Settings.KeyVisibility", "Key Visibility");
     public string LocalizedShowPublicKeys => Services.AppServices.Localization.GetString("Settings.ShowPublicKeys", "Show public keys on profiles");
     public string LocalizedShowPublicKeysHelp => Services.AppServices.Localization.GetString("Settings.ShowPublicKeysHelp", "Display public keys in profile views");
@@ -2981,6 +3008,13 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(LocalizedScreenCaptureWarning));
             OnPropertyChanged(nameof(LocalizedHideNotificationPreviews));
             OnPropertyChanged(nameof(LocalizedHideNotificationPreviewsHelp));
+            OnPropertyChanged(nameof(LocalizedMessageAbuseProtectionTitle));
+            OnPropertyChanged(nameof(LocalizedMessageAbuseProtectionHelp));
+            OnPropertyChanged(nameof(LocalizedMessageRateLimitPerWindow));
+            OnPropertyChanged(nameof(LocalizedMessageRateWindowMinutes));
+            OnPropertyChanged(nameof(LocalizedMessageMuteThresholdAttempts));
+            OnPropertyChanged(nameof(LocalizedMessageMuteBaseHours));
+            OnPropertyChanged(nameof(LocalizedMessageMuteAdditionalHours));
             OnPropertyChanged(nameof(LocalizedKeyVisibility));
             OnPropertyChanged(nameof(LocalizedShowPublicKeys));
             OnPropertyChanged(nameof(LocalizedShowPublicKeysHelp));
@@ -3809,7 +3843,7 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
             var confirmed = await AppServices.Dialogs.ConfirmWarningAsync(
                 "Restore backup",
-                "This will overwrite local data in backup-managed folders (messages, outbox, themes, security) and key data files. Continue?",
+                "This will replace data from the selected backup. Zer0Talk first creates an encrypted safety backup of the current profile. Continue?",
                 "Restore",
                 "Cancel");
 
@@ -3830,17 +3864,22 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
                 zipBytes = await Task.Run(() => encryption.Decrypt(containerBytes, transferCode.Trim()));
             }
 
-            await Task.Run(() => RestoreBackupZipBytes(AppDataPaths.Root, zipBytes!));
-
-            await ShowSaveToastAsync("Backup restored. Restart Zer0Talk to fully reload data.", 4500);
+            var safetyBackupPath = await Task.Run(() => RestoreBackupZipBytes(AppDataPaths.Root, zipBytes!, AppServices.Passphrase));
+            await AppServices.Dialogs.ShowInfoAsync(
+                "Backup Restored",
+                $"Backup data was restored. An encrypted pre-restore safety backup is available at:\n{safetyBackupPath}\n\nRestart Zer0Talk to fully reload data.",
+                10000);
+            await ShowSaveToastAsync($"Backup restored. Safety copy: {Path.GetFileName(safetyBackupPath)}", 4500);
         }
         catch (CryptographicException)
         {
             await ShowSaveToastAsync("Backup decrypt failed (wrong passphrase/transfer code or corrupt file)", 3500);
         }
-        catch
+        catch (Exception ex)
         {
-            await ShowSaveToastAsync("Backup restore failed", 3500);
+            Logger.Warning($"Backup restore failed: {ex.Message}", source: nameof(SettingsViewModel), categoryOverride: "backup");
+            await AppServices.Dialogs.ShowWarningAsync("Backup restore failed", ex.Message, 10000);
+            await ShowSaveToastAsync("Backup restore failed. See details.", 3500);
         }
         finally
         {
@@ -3851,37 +3890,10 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
     private static byte[] CreateBackupZipBytes(string root)
     {
-        using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var fileName in BackupIncludeFiles)
-            {
-                var full = Path.Combine(root, fileName);
-                if (File.Exists(full))
-                {
-                    archive.CreateEntryFromFile(full, fileName, CompressionLevel.Optimal);
-                }
-            }
-
-            foreach (var dirName in BackupIncludeRoots)
-            {
-                var fullDir = Path.Combine(root, dirName);
-                if (!Directory.Exists(fullDir)) continue;
-
-                foreach (var fullPath in Directory.GetFiles(fullDir, "*", SearchOption.AllDirectories))
-                {
-                    var rel = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
-                    archive.CreateEntryFromFile(fullPath, rel, CompressionLevel.Optimal);
-                }
-            }
-
-            BackupArchiveFormat.WriteManifest(archive, AppInfo.Version);
-        }
-
-        return stream.ToArray();
+        return BackupArchiveService.CreateBackupZipBytes(root, AppInfo.Version);
     }
 
-    private static void RestoreBackupZipBytes(string root, byte[] zipBytes)
+    private static string RestoreBackupZipBytes(string root, byte[] zipBytes, string passphrase)
     {
         var stagingRoot = Path.Combine(Path.GetTempPath(), $"zer0talk-restore-{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingRoot);
@@ -3896,6 +3908,7 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
                 throw new InvalidDataException("Unsupported backup format version.");
             }
 
+            var stagedEntryCount = 0;
             foreach (var entry in archive.Entries)
             {
                 if (entry.Length == 0 && entry.FullName.EndsWith('/'))
@@ -3908,6 +3921,7 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
                 {
                     continue;
                 }
+                if (string.Equals(normalized, BackupArchiveFormat.ManifestEntryName, StringComparison.OrdinalIgnoreCase)) continue;
 
                 var stagedPath = Path.GetFullPath(Path.Combine(stagingRoot, normalized.Replace('/', Path.DirectorySeparatorChar)));
                 if (!stagedPath.StartsWith(stagingRoot, StringComparison.OrdinalIgnoreCase))
@@ -3924,35 +3938,52 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
                 using var inStream = entry.Open();
                 using var outStream = File.Create(stagedPath);
                 inStream.CopyTo(outStream);
+                stagedEntryCount++;
             }
 
-            foreach (var fileName in BackupIncludeFiles)
+            if (stagedEntryCount == 0)
             {
-                var stagedFile = Path.Combine(stagingRoot, fileName);
-                if (!File.Exists(stagedFile)) continue;
-
-                var targetFile = Path.Combine(root, fileName);
-                var targetDir = Path.GetDirectoryName(targetFile);
-                if (!string.IsNullOrWhiteSpace(targetDir))
-                {
-                    Directory.CreateDirectory(targetDir);
-                }
-
-                File.Copy(stagedFile, targetFile, overwrite: true);
+                throw new InvalidDataException("The selected archive contains no supported Zer0Talk backup data.");
             }
 
-            foreach (var dirName in BackupIncludeRoots)
+            string safetyBackupPath;
+            try
             {
-                var stagedDir = Path.Combine(stagingRoot, dirName);
-                if (!Directory.Exists(stagedDir)) continue;
+                safetyBackupPath = BackupArchiveService.CreatePreRestoreSafetyBackup(root, passphrase, AppInfo.Version);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"Could not create the encrypted safety backup; no restore was applied. {ex.Message}", ex);
+            }
 
-                var targetDir = Path.Combine(root, dirName);
-                if (Directory.Exists(targetDir))
+            try
+            {
+                foreach (var fileName in BackupIncludeFiles)
                 {
-                    Directory.Delete(targetDir, recursive: true);
+                    var stagedFile = Path.Combine(stagingRoot, fileName);
+                    if (!File.Exists(stagedFile)) continue;
+
+                    var targetFile = Path.Combine(root, fileName);
+                    var targetDir = Path.GetDirectoryName(targetFile);
+                    if (!string.IsNullOrWhiteSpace(targetDir)) Directory.CreateDirectory(targetDir);
+                    File.Copy(stagedFile, targetFile, overwrite: true);
                 }
 
-                CopyDirectoryRecursive(stagedDir, targetDir);
+                foreach (var dirName in BackupIncludeRoots)
+                {
+                    var stagedDir = Path.Combine(stagingRoot, dirName);
+                    if (!Directory.Exists(stagedDir)) continue;
+
+                    var targetDir = Path.Combine(root, dirName);
+                    if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true);
+                    CopyDirectoryRecursive(stagedDir, targetDir);
+                }
+
+                return safetyBackupPath;
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"Restore failed while applying the archive. The pre-restore safety backup remains at '{safetyBackupPath}'. {ex.Message}", ex);
             }
         }
         finally
@@ -4070,6 +4101,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
             s.AutoLockMinutes = Math.Max(0, AutoLockMinutes);
             s.LockOnMinimize = LockOnMinimize;
             s.LockBlurRadius = ClampRange(LockBlurRadius, 0, 10);
+            s.UnverifiedMessageMaxPerWindow = UnverifiedMessageMaxPerWindow;
+            s.UnverifiedMessageWindowMinutes = UnverifiedMessageWindowMinutes;
+            s.UnverifiedMessageMuteThreshold = UnverifiedMessageMuteThreshold;
+            s.UnverifiedMessageMuteBaseHours = UnverifiedMessageMuteBaseHours;
+            s.UnverifiedMessageMuteAdditionalHours = UnverifiedMessageMuteAdditionalHours;
             s.HideNotificationPreviews = HideNotificationPreviews;
             s.ShowPublicKeys = ShowPublicKeys;
             s.StreamerMode = StreamerMode;
@@ -4401,6 +4437,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
             if (_baseLockOnMinimize != _lockOnMinimize) return true;
             if (_baseLockBlurRadius != _lockBlurRadius) return true;
             if (_baseBlockScreenCapture != _blockScreenCapture) return true;
+            if (_baseUnverifiedMessageMaxPerWindow != UnverifiedMessageMaxPerWindow) return true;
+            if (_baseUnverifiedMessageWindowMinutes != UnverifiedMessageWindowMinutes) return true;
+            if (_baseUnverifiedMessageMuteThreshold != UnverifiedMessageMuteThreshold) return true;
+            if (_baseUnverifiedMessageMuteBaseHours != UnverifiedMessageMuteBaseHours) return true;
+            if (_baseUnverifiedMessageMuteAdditionalHours != UnverifiedMessageMuteAdditionalHours) return true;
             if (_baseShowPublicKeys != _showPublicKeys) return true;
             if (_baseStreamerMode != _streamerMode) return true;
             if (_baseLockHotkeyKey != _lockHotkeyKey || _baseLockHotkeyModifiers != _lockHotkeyModifiers) return true;
@@ -4511,6 +4552,11 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
             _baseChatVolume = _chatVolume;
             _baseLockBlurRadius = _lockBlurRadius;
             _baseBlockScreenCapture = _blockScreenCapture;
+            _baseUnverifiedMessageMaxPerWindow = _unverifiedMessageMaxPerWindow;
+            _baseUnverifiedMessageWindowMinutes = _unverifiedMessageWindowMinutes;
+            _baseUnverifiedMessageMuteThreshold = _unverifiedMessageMuteThreshold;
+            _baseUnverifiedMessageMuteBaseHours = _unverifiedMessageMuteBaseHours;
+            _baseUnverifiedMessageMuteAdditionalHours = _unverifiedMessageMuteAdditionalHours;
             _baseShowPublicKeys = _showPublicKeys;
             _baseStreamerMode = _streamerMode;
             _baseHideInappropriateAvatarsGlobally = _hideInappropriateAvatarsGlobally;
@@ -4573,6 +4619,38 @@ public class SettingsViewModel : INotifyPropertyChanged, IDisposable
     private bool _showPublicKeys;
     private bool _streamerMode;
     private bool _hideInappropriateAvatarsGlobally;
+    private int _unverifiedMessageMaxPerWindow = 5;
+    private int _unverifiedMessageWindowMinutes = 1;
+    private int _unverifiedMessageMuteThreshold = 10;
+    private int _unverifiedMessageMuteBaseHours = 1;
+    private int _unverifiedMessageMuteAdditionalHours = 1;
+
+    public int UnverifiedMessageMaxPerWindow
+    {
+        get => _unverifiedMessageMaxPerWindow;
+        set { var next = Math.Clamp(value, 1, 1000); if (_unverifiedMessageMaxPerWindow != next) { _unverifiedMessageMaxPerWindow = next; OnPropertyChanged(); } }
+    }
+    public int UnverifiedMessageWindowMinutes
+    {
+        get => _unverifiedMessageWindowMinutes;
+        set { var next = Math.Clamp(value, 1, 60); if (_unverifiedMessageWindowMinutes != next) { _unverifiedMessageWindowMinutes = next; OnPropertyChanged(); } }
+    }
+    public int UnverifiedMessageMuteThreshold
+    {
+        get => _unverifiedMessageMuteThreshold;
+        set { var next = Math.Clamp(value, 1, 1000); if (_unverifiedMessageMuteThreshold != next) { _unverifiedMessageMuteThreshold = next; OnPropertyChanged(); } }
+    }
+    public int UnverifiedMessageMuteBaseHours
+    {
+        get => _unverifiedMessageMuteBaseHours;
+        set { var next = Math.Clamp(value, 1, 8760); if (_unverifiedMessageMuteBaseHours != next) { _unverifiedMessageMuteBaseHours = next; OnPropertyChanged(); } }
+    }
+    public int UnverifiedMessageMuteAdditionalHours
+    {
+        get => _unverifiedMessageMuteAdditionalHours;
+        set { var next = Math.Clamp(value, 0, 8760); if (_unverifiedMessageMuteAdditionalHours != next) { _unverifiedMessageMuteAdditionalHours = next; OnPropertyChanged(); } }
+    }
+
     public bool BlockScreenCapture
     {
         get => _blockScreenCapture;

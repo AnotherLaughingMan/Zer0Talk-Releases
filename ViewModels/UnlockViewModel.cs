@@ -22,6 +22,7 @@ namespace Zer0Talk.ViewModels
     private bool _isRecovery;
         private string _recoveryUsername = string.Empty;
         private string _newPassphrase = string.Empty;
+        private string _newPassphraseBackupStatus = string.Empty;
     private bool _hasNewPassphrase;
     private bool _rememberPassphrase;
 
@@ -30,6 +31,8 @@ namespace Zer0Talk.ViewModels
         public bool IsRecovery { get => _isRecovery; set { _isRecovery = value; OnPropertyChanged(); } }
         public string RecoveryUsername { get => _recoveryUsername; set { _recoveryUsername = value; OnPropertyChanged(); } }
         public string NewPassphrase { get => _newPassphrase; set { _newPassphrase = value; OnPropertyChanged(); } }
+        public string NewPassphraseBackupStatus { get => _newPassphraseBackupStatus; private set { _newPassphraseBackupStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasNewPassphraseBackupStatus)); } }
+        public bool HasNewPassphraseBackupStatus => !string.IsNullOrWhiteSpace(NewPassphraseBackupStatus);
         public bool HasNewPassphrase { get => _hasNewPassphrase; set { _hasNewPassphrase = value; OnPropertyChanged(); } }
         public bool RememberPassphrase { get => _rememberPassphrase; set { _rememberPassphrase = value; OnPropertyChanged(); } }
 
@@ -41,6 +44,7 @@ namespace Zer0Talk.ViewModels
 
         // Localized strings
         public string LocalizedTitle => Services.AppServices.Localization.GetString("Unlock.Title", "Zer0Talk Sign In");
+        public string CurrentProfileName => Zer0Talk.Utilities.UserProfileManager.CurrentProfileName;
         public string LocalizedEnterPassphrase => Services.AppServices.Localization.GetString("Unlock.EnterPassphrase", "Enter passphrase to unlock");
         public string LocalizedPassphrase => Services.AppServices.Localization.GetString("Unlock.Passphrase", "Passphrase");
         public string LocalizedRememberPassphrase => Services.AppServices.Localization.GetString("Unlock.RememberPassphrase", "Remember passphrase");
@@ -49,6 +53,7 @@ namespace Zer0Talk.ViewModels
         public string LocalizedLostPassphrase => Services.AppServices.Localization.GetString("Unlock.LostPassphrase", "Lost Passphrase?");
         public string LocalizedSignIn => Services.AppServices.Localization.GetString("Unlock.SignIn", "Sign In");
         public string LocalizedNewPassphraseWarning => Services.AppServices.Localization.GetString("Unlock.NewPassphraseWarning", "Write down this new passphrase now. You will not be able to recover it later.");
+        public string LocalizedPassphraseBackupWarning => Services.AppServices.Localization.GetString("Unlock.PassphraseBackupWarning", "The profile-named plaintext backup in Documents is temporary. Move it to offline cold storage, or write down the passphrase and store it securely. If no backup path is shown, copy or write down the passphrase before continuing.");
         public string LocalizedISavedIt => Services.AppServices.Localization.GetString("Unlock.ISavedIt", "I saved it");
         public string LocalizedLostPassphraseRecovery => Services.AppServices.Localization.GetString("LostPassphrase.Title", "Lost Passphrase Recovery");
         public string LocalizedRecoveryWarning => Services.AppServices.Localization.GetString("LostPassphrase.Warning", "This will generate a NEW passphrase and re-encrypt your data. Continue?");
@@ -108,6 +113,7 @@ namespace Zer0Talk.ViewModels
                 var input = (Passphrase ?? string.Empty).Trim();
                 var account = AppServices.Accounts.LoadAccount(input);
                 AppServices.Passphrase = input;
+                SaveProfilePassphraseBackup(input);
                 // Load identity keys into memory
                 AppServices.Identity.LoadFromAccount(account);
 
@@ -181,14 +187,43 @@ namespace Zer0Talk.ViewModels
             try
             {
                 var newPass = await AppServices.Accounts.RecoverLostPassphraseAsync(() => Task.FromResult(true));
+                var backupResult = SaveProfilePassphraseBackup(newPass);
+                NewPassphraseBackupStatus = backupResult.Succeeded
+                    ? $"Temporary backup file: {backupResult.Path}"
+                    : $"Backup file was not saved: {backupResult.Error}. Write down the passphrase and store it securely.";
                 NewPassphrase = newPass;
                 HasNewPassphrase = true;
                 IsRecovery = false;
                 ErrorMessage = string.Empty;
             }
+
             catch (Exception ex)
             {
                 ErrorMessage = ex.Message;
+            }
+        }
+
+        private static ProfilePassphraseBackupResult SaveProfilePassphraseBackup(string passphrase)
+        {
+            try
+            {
+                Zer0Talk.Utilities.UserProfileManager.SetLastUsedProfile(Zer0Talk.Utilities.AppDataPaths.ProfileSuffix);
+                var result = ProfilePassphraseBackupService.SaveForCurrentProfile(passphrase);
+                if (!result.Succeeded)
+                {
+                    Zer0Talk.Utilities.Logger.Warning($"Profile passphrase backup could not be updated: {result.Error}", source: nameof(ProfilePassphraseBackupService), categoryOverride: "profile");
+                    AppServices.Notifications.PostNotice(
+                        Zer0Talk.Models.NotificationType.Warning,
+                        "Profile passphrase backup could not be updated.",
+                        isPersistent: true,
+                        playAudio: false);
+                }
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Zer0Talk.Utilities.Logger.Warning($"Profile passphrase backup update failed: {ex.Message}", source: nameof(ProfilePassphraseBackupService), categoryOverride: "profile");
+                return new ProfilePassphraseBackupResult(false, string.Empty, ex.Message);
             }
         }
 

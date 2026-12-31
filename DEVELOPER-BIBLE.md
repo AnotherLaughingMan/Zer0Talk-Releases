@@ -46,7 +46,7 @@ Zer0Talk is a **private, end-to-end encrypted peer-to-peer messaging application
 - **Blind relay, zero knowledge.** Optional relay infrastructure can be self-hosted. Relays are not servers in the traditional sense - they retain no data and serve no content. A relay only facilitates the initial TCP connection request and forwards an opaque encrypted byte stream. The ECDH handshake and session keys are established end-to-end, through the relay-forwarded stream. The relay is provably blind to all plaintext.
 - **All data encrypted at rest.** Every persistent file is encrypted using XChaCha20-Poly1305 with Argon2id key derivation. Nothing is stored in plaintext.
 - **Self-sovereign.** Users control their data directory, their keys, their relay, and their contacts. Account deletion is performed via **Settings → Danger Zone → Delete Account**, which performs a secure multi-pass wipe of all identity and data files.
-- **Alpha stage.** The current version (`0.0.4.10-Alpha`) is pre-release. Breaking changes may occur between versions.
+- **Alpha stage.** The current version (`0.0.4.12-Alpha`) is pre-release. Breaking changes may occur between versions.
 
 ---
 
@@ -146,7 +146,7 @@ All `.p2e` files use the **P2E3** format:
 
 Encryption is implemented in `Services/EncryptionService.cs`. Key derivation uses libsodium internals. All intermediate buffers (`salt`, `key`, `nonce`, `aad`, `cipher`) are zeroed after use via `CryptographicOperations.ZeroMemory` or `Array.Clear` where applicable.
 
-The passphrase is a user-provided string. It is **never** stored in plaintext. If "Remember Passphrase" is enabled, the passphrase blob is DPAPI-protected (Windows) before writing to `passphrase.dpapi`.
+The app's remembered passphrase is DPAPI-protected (Windows) before writing to `passphrase.dpapi`. Separately, the user-managed recovery backup is plaintext at `Documents\Zer0Talk\Profiles\<profile>\passphrase-<profile>.txt`; it is intended to be copied to offline cold storage.
 
 ### 5.3 Transport Encryption (ECDH + HKDF + AeadTransport)
 
@@ -200,6 +200,8 @@ For signed chat/edit/delete frames (`0xB0`, `0xB1`, `0xB2`):
 
 `NetworkService` tracks connection attempts per remote IP in a sliding 5-minute window. Limit: **15 connection attempts per IP per 5 minutes**. Exceeded connections are refused.
 
+Accepted contacts that are not verified or public-key-verified are subject to the receiver's configurable message cap and rolling window (defaults: **5 messages per minute**). Excess messages are dropped; the sender receives a rate-limit notice on the first drop. Reaching the configured over-limit threshold (default **10 attempts in the window**) starts a receiver-side mute (default **1 hour**). Each further message attempt while muted adds the configured duration (default **1 hour**; 0 disables extension). The base duration cannot be configured below one hour. Active mute deadlines are stored in encrypted profile settings and survive app restarts. Other accepted-contact frames are unaffected.
+
 ---
 
 ## 6. Data Files and Storage
@@ -214,7 +216,10 @@ All user data lives under `%APPDATA%\Zer0Talk\` (the `AppDataPaths.Root` constan
 | `peers.p2e` | Peer presence and connection state. Encrypted. |
 | `messages/<uid8>.p2e` | Per-contact message history (filename = first 8 chars of peer UID). Encrypted. |
 | `outbox/<uid8>.p2e` | Queued outbound messages for offline delivery. Encrypted. |
+| `backups/contacts/contacts-*.p2e` | Encrypted contact snapshots; Settings > General can create, verify, and restore them. |
+| `backups/full/pre-restore-*.ztbackup` | Encrypted full-profile safety snapshot created before a full backup restore. |
 | `passphrase.dpapi` | Optional DPAPI-protected remembered passphrase blob. |
+| `profile-state.txt` | Last-used profile selection, stored under the default `Zer0Talk` data root. |
 | `checkpoint.json` | RegressionGuard checkpoint: last-known-good port and discovery mode. Plaintext. |
 | `firewall-sync.state` | Windows Firewall rule sync state. Plaintext. |
 | `Themes/*.zttheme` | User custom theme JSON files. Plaintext. |
@@ -223,7 +228,7 @@ All user data lives under `%APPDATA%\Zer0Talk\` (the `AppDataPaths.Root` constan
 
 **Migration:** If `%APPDATA%\P2PTalk\` exists (legacy name), `AppDataPaths.MigrateIfNeeded()` moves it to `Zer0Talk\` at startup.
 
-**Data isolation:** The `--profile <name>` CLI flag appends a suffix to the data root (`Zer0Talk-<name>\`). Only alphanumeric, dash, and underscore characters are accepted in the suffix.
+**Data isolation:** The UI can switch profiles by restarting the app. Default retains `%APPDATA%\Zer0Talk\`; a named profile uses `%APPDATA%\Zer0Talk-<name>\`. The app resumes the last-used profile, discovers existing `Zer0Talk-*` directories, and accepts `--profile <name>` (or `--profile Default`) for shortcut/CLI selection. Profile names are limited to letters, numbers, hyphens, and underscores. The legacy `P2PTalk` migration applies only to Default.
 
 ---
 
@@ -231,13 +236,14 @@ All user data lives under `%APPDATA%\Zer0Talk\` (the `AppDataPaths.Root` constan
 
 ```
 Program.Main()
-  ├── Parse CLI flags (--multi-instance, --profile, --safe-mode, --debug-ui, etc.)
+  ├── Resolve profile from --profile or last-used profile before storage/services initialize
+  ├── Parse CLI flags (--multi-instance, --safe-mode, --debug-ui, etc.)
   ├── SetCurrentProcessExplicitAppUserModelID("Zer0Talk.App")   // Taskbar identity
   ├── Acquire single-instance Mutex                             // Bring existing window to front and exit if lost
   ├── Register FirstChanceException handler for diagnostics
   ├── Build current client host and start (Avalonia runtime shell today)
   └── App.OnFrameworkInitializationCompleted()
-        ├── AppDataPaths.MigrateIfNeeded()
+        ├── AppDataPaths.MigrateIfNeeded() for Default only
         ├── Initialize services (all AppServices singletons exist from static init)
         ├── AccountManager.HasAccount() ?
         │     NO  → Show AccountCreationWindow (modal, non-closable, full-screen gate)
@@ -416,6 +422,7 @@ The nonce for each frame is `txBase (16 bytes) || counter (8 bytes)` = 24 bytes 
 | `0xBA` | Pin/Star | Both | Pin or star a message |
 | `0xBC` | Version | Both | App version exchange |
 | `0xE0` | Security Alert | Both | Alert frame (key mismatch, etc.) |
+| `0xE1` | Message Rate-Limit Notice | Both | Five-byte notice containing the recipient's configured maximum message count and window minutes |
 | (empty) | Keepalive | Both | Zero-byte frame sent every 30 s on both relay and direct sessions. If the write fails, the session CancellationToken is cancelled immediately, tearing down the session. Prevents ghost sessions from accumulating after silent TCP drops. |
 
 ### WAN Directory Protocol (via relay server)
@@ -722,13 +729,13 @@ Outbox drain is subject to `OutboxDrainLimiter (2,2)` and `OutboxDrainDebounce (
 The single source of truth is `Directory.Build.props`:
 
 ```xml
-<Zer0TalkVersion>0.0.4.08</Zer0TalkVersion>
+<Zer0TalkVersion>0.0.4.12</Zer0TalkVersion>
 <Zer0TalkPrereleaseTag>Alpha</Zer0TalkPrereleaseTag>
 ```
 
 Both `Zer0Talk.csproj` and `Zer0Talk.RelayServer.csproj` inherit these values. A MSBuild target (`ValidateSharedVersionSync`) enforces at build time that `Version`, `AssemblyVersion`, `FileVersion`, and `InformationalVersion` all match the shared values. A version drift between the two projects is a **build error**.
 
-**InformationalVersion format:** `0.0.4.08-Alpha`
+**InformationalVersion format:** `0.0.4.12-Alpha`
 
 `AppInfo.Version` (and `RelayAppInfo.Version`) parse the assembly's `AssemblyInformationalVersionAttribute`, stripping the prerelease tag and any `+<commit>` suffix automatically.
 
@@ -894,6 +901,7 @@ Security is not a layer - it is the foundation. Every change must be evaluated f
 | SSRF | Allowlist for all outbound HTTP; private IP ranges rejected |
 | Protocol handler abuse | UrlLauncher enforces http/https scheme only |
 | DoS (connection flood) | 15 connections/5 min per IP client-side; relay rate limiter per IP + UID |
+| Unaccepted-peer abuse | Pending contact requests are capped and UID-throttled; message/profile/avatar frames require an accepted contact; configurable message limits and receiver-side mutes apply to unverified contacts, with active deadlines stored in encrypted profile settings; they cannot trigger automatic link-preview fetches |
 | Sensitive log exposure | No plaintext content in logs; metadata-only entries |
 | Update chain attack | Trusted HTTPS hosts allowlist + Authenticode verify before exec |
 | Storage tampering | Corrupt/unreadable conversation files are quarantined, not fail-opened |

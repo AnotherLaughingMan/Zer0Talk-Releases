@@ -7,18 +7,15 @@
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:Zer0Talk.ViewModels"
     x:Class="Zer0Talk.Views.UnlockWindow"
     x:DataType="vm:UnlockViewModel"
   Title="{Binding LocalizedTitle}" Topmost="True"
-        Width="420" Height="270"
+        Width="460" Height="310"
         CanResize="False"
   ExtendClientAreaToDecorationsHint="True"
   ExtendClientAreaChromeHints="NoChrome"
-  ExtendClientAreaTitleBarHeightHint="36"
-        mc:Ignorable="d">
+  ExtendClientAreaTitleBarHeightHint="36">
   <Window.DataContext>
     <vm:UnlockViewModel />
   </Window.DataContext>
@@ -37,6 +34,10 @@
     <Grid>
       <!-- Main content area -->
       <StackPanel Spacing="10">
+      <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+        <TextBlock Grid.Column="0" Text="{Binding CurrentProfileName, StringFormat='Profile: {0}'}" VerticalAlignment="Center"/>
+        <Button Grid.Column="1" Content="Switch Profile…" Click="SwitchProfile_Click"/>
+      </Grid>
       <!-- [TRUNC-OPTIN] Prevent header text from overflowing in narrow DPI scenarios. -->
       <TextBlock Classes="app-trunc" Text="{Binding LocalizedEnterPassphrase}" FontWeight="SemiBold" Margin="0,0,0,4"/>
   <TextBox x:Name="PassphraseTextBox" PasswordChar="•" Watermark="{Binding LocalizedPassphrase}" Text="{Binding Passphrase, Mode=TwoWay}"/>
@@ -61,7 +62,9 @@
       <Border IsVisible="{Binding HasNewPassphrase}" Padding="8" CornerRadius="6" Background="#223" BorderBrush="#A7A" BorderThickness="1">
         <StackPanel Spacing="6">
           <TextBlock Text="{Binding LocalizedNewPassphraseWarning}" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding LocalizedPassphraseBackupWarning}" TextWrapping="Wrap" FontSize="12"/>
           <TextBox Text="{Binding NewPassphrase}" IsReadOnly="True" FontFamily="Consolas"/>
+          <TextBlock Text="{Binding NewPassphraseBackupStatus}" IsVisible="{Binding HasNewPassphraseBackupStatus}" TextWrapping="Wrap" FontSize="11"/>
           <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
             <Button Content="{Binding LocalizedISavedIt}" Command="{Binding AcceptNewPassphraseCommand}"/>
           </StackPanel>

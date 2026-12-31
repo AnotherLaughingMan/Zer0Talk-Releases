@@ -40,6 +40,7 @@ namespace Zer0Talk.Models
 
         private string _content = string.Empty;
         private string _renderedContent = string.Empty;
+        private bool _canRequestLinkPreview;
         public string Content
         {
             get => _content;
@@ -49,8 +50,10 @@ namespace Zer0Talk.Models
                 if (_content != normalized)
                 {
                     _content = normalized;
+                    CanRequestLinkPreview = false;
                     OnPropertyChanged(nameof(Content));
                     OnPropertyChanged(nameof(IsEmojiOnly));
+                    OnPropertyChanged(nameof(HasAttachmentLikeContent));
                     RenderedContent = _content;
                 }
             }
@@ -125,12 +128,25 @@ namespace Zer0Talk.Models
                     _linkPreview = value;
                     OnPropertyChanged(nameof(LinkPreview));
                     OnPropertyChanged(nameof(HasLinkPreview));
+                    if (value != null) CanRequestLinkPreview = false;
                 }
             }
         }
 
         [JsonIgnore]
         public bool HasLinkPreview => _linkPreview != null && !_linkPreview.IsEmpty;
+
+        [JsonIgnore]
+        public bool CanRequestLinkPreview
+        {
+            get => _canRequestLinkPreview;
+            set
+            {
+                if (_canRequestLinkPreview == value) return;
+                _canRequestLinkPreview = value;
+                OnPropertyChanged(nameof(CanRequestLinkPreview));
+            }
+        }
 
         [JsonIgnore]
         private bool _isSearchMatch;

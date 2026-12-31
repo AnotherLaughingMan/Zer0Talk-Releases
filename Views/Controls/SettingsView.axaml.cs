@@ -40,6 +40,120 @@ namespace Zer0Talk.Views.Controls
             try { Zer0Talk.Services.WindowManager.ShowSingleton<Zer0Talk.Views.DiscoveredPeersWindow>(); } catch { }
         }
 
+        private async void SwitchProfile_Click(object? sender, RoutedEventArgs e)
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var switcher = new ProfileSwitcherWindow { Topmost = true };
+            await switcher.ShowDialog(owner);
+        }
+
+        private async void CreateContactsBackup_Click(object? sender, RoutedEventArgs e)
+        {
+            if (!TryGetUnlockedPassphrase(out var passphrase)) return;
+            try
+            {
+                var result = await System.Threading.Tasks.Task.Run(() => Zer0Talk.Services.AppServices.Contacts.CreateBackup(passphrase));
+                if (!result.Succeeded)
+                {
+                    SetContactBackupStatus($"Backup failed: {result.Error}");
+                    return;
+                }
+
+                var message = $"Backup created and verified: {System.IO.Path.GetFileName(result.BackupPath)} ({result.ContactCount} contacts).";
+                SetContactBackupStatus(message + $" Location: {result.BackupPath}");
+                Zer0Talk.Services.AppServices.Notifications.PostNotice(Zer0Talk.Models.NotificationType.Information, message, isPersistent: false);
+            }
+            catch (Exception ex)
+            {
+                Zer0Talk.Utilities.Logger.Warning($"Manual contacts backup failed: {ex.Message}", source: nameof(SettingsView), categoryOverride: "contacts");
+                SetContactBackupStatus($"Backup failed: {ex.Message}");
+            }
+        }
+
+        private async void VerifyContactsBackups_Click(object? sender, RoutedEventArgs e)
+        {
+            if (!TryGetUnlockedPassphrase(out var passphrase)) return;
+            try
+            {
+                var report = await System.Threading.Tasks.Task.Run(() => Zer0Talk.Services.AppServices.Contacts.VerifyBackups(passphrase));
+                if (!string.IsNullOrWhiteSpace(report.Error))
+                {
+                    SetContactBackupStatus($"Verification failed: {report.Error}");
+                    return;
+                }
+
+                if (report.TotalFiles == 0)
+                {
+                    SetContactBackupStatus("No contact backups were found for this profile.");
+                    return;
+                }
+
+                var latest = report.NewestVerifiedBackupPath is null
+                    ? "No readable backup found."
+                    : $"Newest verified: {System.IO.Path.GetFileName(report.NewestVerifiedBackupPath)} ({report.NewestVerifiedContactCount} contacts).";
+                var message = $"Verification complete: {report.VerifiedFiles}/{report.TotalFiles} verified; {report.UnreadableFiles} unreadable. {latest}";
+                SetContactBackupStatus(message);
+                var type = report.UnreadableFiles == 0 && report.VerifiedFiles > 0
+                    ? Zer0Talk.Models.NotificationType.Information
+                    : Zer0Talk.Models.NotificationType.Warning;
+                Zer0Talk.Services.AppServices.Notifications.PostNotice(type, message, isPersistent: false);
+            }
+            catch (Exception ex)
+            {
+                Zer0Talk.Utilities.Logger.Warning($"Contacts backup verification failed: {ex.Message}", source: nameof(SettingsView), categoryOverride: "contacts");
+                SetContactBackupStatus($"Verification failed: {ex.Message}");
+            }
+        }
+
+        private async void RestoreContactsBackup_Click(object? sender, RoutedEventArgs e)
+        {
+            if (!TryGetUnlockedPassphrase(out var passphrase)) return;
+            var confirmed = await Zer0Talk.Services.AppServices.Dialogs.ConfirmWarningAsync(
+                "Restore contacts backup",
+                "This replaces the current contact list with the newest readable backup. A safety backup of the current contacts will be created first when available. Continue?",
+                "Restore",
+                "Cancel");
+            if (!confirmed) return;
+
+            try
+            {
+                var result = await System.Threading.Tasks.Task.Run(() => Zer0Talk.Services.AppServices.Contacts.RestoreLatestVerifiedBackup(passphrase));
+                if (!result.Succeeded)
+                {
+                    SetContactBackupStatus($"Restore failed: {result.Error}");
+                    Zer0Talk.Services.AppServices.Notifications.PostNotice(Zer0Talk.Models.NotificationType.Warning, $"Contacts restore failed: {result.Error}", isPersistent: true);
+                    return;
+                }
+
+                var message = $"Restored and verified {result.ContactCount} contact(s) from {System.IO.Path.GetFileName(result.RestoredBackupPath)}.";
+                if (!string.IsNullOrWhiteSpace(result.SafetyBackupPath))
+                {
+                    message += $" Safety backup: {System.IO.Path.GetFileName(result.SafetyBackupPath)}.";
+                }
+                SetContactBackupStatus(message);
+                Zer0Talk.Services.AppServices.Notifications.PostNotice(Zer0Talk.Models.NotificationType.Information, message, isPersistent: false);
+            }
+            catch (Exception ex)
+            {
+                Zer0Talk.Utilities.Logger.Warning($"Contacts backup restore failed: {ex.Message}", source: nameof(SettingsView), categoryOverride: "contacts");
+                SetContactBackupStatus($"Restore failed: {ex.Message}");
+            }
+        }
+
+        private bool TryGetUnlockedPassphrase(out string passphrase)
+        {
+            passphrase = Zer0Talk.Services.AppServices.Passphrase;
+            if (!string.IsNullOrWhiteSpace(passphrase)) return true;
+            SetContactBackupStatus("Unlock the profile before managing contact backups.");
+            return false;
+        }
+
+        private void SetContactBackupStatus(string message)
+        {
+            var status = this.FindControl<TextBlock>("ContactBackupOperationStatus");
+            if (status is not null) status.Text = message;
+        }
+
         private void WireLegacyThemeCombo()
         {
             try

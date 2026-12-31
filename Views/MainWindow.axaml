@@ -370,6 +370,7 @@
                                             </Border>
                                         </MenuItem.Header>
                                     </MenuItem>
+                                    <MenuItem Header="Switch Profile…" Click="SwitchProfile_Click"/>
                                     <Separator/>
                                     <MenuItem Click="SettingsMenu_Monitoring_Click">
                                         <MenuItem.Header>
@@ -427,6 +428,7 @@
                                                 </Style>
                                             </ContextMenu.Styles>
                                             <MenuItem Header="{Binding LocalizedViewProfile}" Command="{Binding $parent[v:MainWindow].OpenProfileSettingsCommand}"/>
+                                            <MenuItem Header="Switch Profile…" Click="SwitchProfile_Click"/>
                                             <Separator/>
                                             <MenuItem Header="{Binding $parent[v:MainWindow].DataContext.LocalizedOnline}" Command="{Binding $parent[v:MainWindow].SetStatusOnlineCommand}">
                                                 <MenuItem.Icon>
@@ -1114,6 +1116,12 @@
                                                     </Border>
                                                     <md:MarkdownMessageView Markdown="{Binding Content}"
                                                                              IsEmojiOnly="{Binding IsEmojiOnly}" />
+                                                    <Button Content="Preview external link…"
+                                                            HorizontalAlignment="Left"
+                                                            Padding="8,4"
+                                                            IsVisible="{Binding CanRequestLinkPreview}"
+                                                            Command="{Binding $parent[v:MainWindow].DataContext.RequestLinkPreviewCommand}"
+                                                            CommandParameter="{Binding}"/>
                                                     <ItemsControl ItemsSource="{Binding ReactionAggregates}"
                                                                   IsVisible="{Binding HasReactions}">
                                                         <ItemsControl.ItemsPanel>
@@ -1794,6 +1802,11 @@
                                     <TextBlock Grid.Column="0" Text="{Binding $parent[v:MainWindow].DataContext.LocalizedBioLabel}" VerticalAlignment="Top"/>
                                     <TextBlock Grid.Column="1" Text="{Binding SelectedContact.Bio}" TextWrapping="Wrap" VerticalAlignment="Top"/>
                                 </Grid>
+                                <TextBlock Text="{Binding LocalizedUnverifiedProfileInfoWarning}"
+                                           IsVisible="{Binding IsSelectedContactUnverified}"
+                                           TextWrapping="Wrap"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource App.Warning}"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

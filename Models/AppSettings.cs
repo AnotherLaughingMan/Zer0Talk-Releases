@@ -148,6 +148,14 @@ public class AppSettings
     public System.Collections.Generic.List<string> BlockedCountryCodes { get; set; } = new(); // ISO 3166-1 alpha-2 codes
     public bool LogGeoBlockEvents { get; set; } = true; // Log when connections are geo-blocked
 
+    // Security: inbound chat rate limits for accepted but unverified contacts.
+    public int UnverifiedMessageMaxPerWindow { get; set; } = 5;
+    public int UnverifiedMessageWindowMinutes { get; set; } = 1;
+    public int UnverifiedMessageMuteThreshold { get; set; } = 10;
+    public int UnverifiedMessageMuteBaseHours { get; set; } = 1;
+    public int UnverifiedMessageMuteAdditionalHours { get; set; } = 1;
+    public System.Collections.Generic.Dictionary<string, DateTime> UnverifiedContactMuteUntilUtc { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     // UI: remember last selected Settings menu index (0..8 when debug panel is visible)
     public int LastSettingsMenuIndex { get; set; } = 2;
 

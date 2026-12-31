@@ -30,6 +30,21 @@ Run this checklist before creating a release tag.
 - _None yet._
 
 ### Updated
+- _None yet._
+
+### Fixed
+- _None yet._
+
+## [0.0.4.12-Alpha] - 2026-12-31
+
+### Added
+- **User profile switching**: added profile selection on unlock and in Settings/account menus, with empty profile creation and restart-based switching; existing Default and named AppData folders are retained and discovered.
+- **Profile-specific passphrase backups**: successful account creation, unlock, and passphrase recovery update a plaintext `passphrase-<profile>.txt` in that profile's Documents folder. Creation and recovery remind users that Documents is temporary and to move the file to offline cold storage or securely store a written copy; the legacy Documents backup migrates into Default's profile folder.
+- **Contact backup management**: Settings > General now creates encrypted contact snapshots, verifies all retained backups and reports unreadable files, and restores the newest readable backup after preserving the current contacts in a safety snapshot.
+
+### Updated
+- **Version alignment to Alpha v.0.0.4.12**: client and relay now share version `0.0.4.12`; the installer display version is aligned.
+- **Application icon refresh**: replaced the client app, taskbar, system tray, installer, and custom title-bar artwork with the new transparent icon; the relay server retains its separate branding.
 - **Privacy defaults**: desktop message notifications now hide message previews by default, and logging requires explicit opt-in in all configurations.
 - **Verified contact key pinning**: completed trust ceremonies now persist the observed public key as the expected key for future session checks.
 - **Backup scope**: normal backups no longer include diagnostic logs.
@@ -38,6 +53,11 @@ Run this checklist before creating a release tag.
 - **Avatar cache maintenance**: added a non-destructive Refresh Avatar Cache action that reloads cached avatar bindings.
 
 ### Fixed
+- **Security audit remediation: inbound abuse and unverified links**: capped pending requests, rejected message/profile/avatar traffic from unaccepted peers, gated link previews for unverified contacts, and revalidated preview destinations at each socket connection. Receivers can configure unverified-contact message/window thresholds, base mute hours (minimum 1), and additive hours per further attempt (0 disables extension); active mute deadlines persist in encrypted profile settings. Defaults remain 5 messages/minute, 10 excess attempts, 1-hour base mute, and +1 hour per further attempt. Unverified profile text is visibly flagged.
+- **Markdown and standalone emoji rendering**: Markdown remains in the message rendering path while emoji-only content keeps its large font, including messages split across multiple paragraphs.
+- **Interrupted encrypted writes and contact recovery**: `.p2e` saves now replace files atomically, queued contact saves flush after shutdown stops their producers, contact loading restores the newest readable backup when the primary file is damaged, and failed loads cannot be overwritten with empty data.
+- **Full backup restore safety**: restore now stages and validates the archive first, then creates an encrypted pre-restore profile snapshot before applying it; the UI reports where the safety copy is kept.
+- **Contact test data isolation**: contact-service tests now write under isolated test profiles instead of the user's Default AppData folder.
 - **Plaintext backup export/import**: removed the legacy ZIP path so standard backup exchange is encrypted-only.
 - **Incoming message persistence and background notifications**: malformed wire metadata or a UI-side exception can no longer prevent message storage and notification processing; incoming messages now alert while the app is minimized or in the system tray, including when local presence is `Offline`.
 - **Local contact recovery**: recovery now merges every retained encrypted contacts backup, newest first, instead of relying only on the newest snapshot when it is partial or empty.

@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -54,6 +55,14 @@ internal sealed class Program
         }
         catch { }
 
+        if (!UserProfileManager.TryResolveStartupProfile(args ?? Array.Empty<string>(), out var profileSuffix, out var profileError))
+        {
+            Console.Error.WriteLine(profileError);
+            return;
+        }
+        AppDataPaths.SetProfileSuffix(profileSuffix);
+        var profileMutexKey = (AppDataPaths.ProfileSuffix ?? "Default").ToUpperInvariant();
+
         // Ensure stable taskbar grouping and identity on Windows
         try
         {
@@ -73,7 +82,7 @@ internal sealed class Program
         {
             try
             {
-                var mutexName = "Global\\Zer0Talk_SingleInstance_" + Environment.UserName;
+                var mutexName = "Global\\Zer0Talk_SingleInstance_" + Environment.UserName + "_" + profileMutexKey;
                 _singleInstanceMutex = new Mutex(true, mutexName, out bool createdNew);
                 
                 if (!createdNew)
@@ -140,7 +149,6 @@ internal sealed class Program
         {
             // Ensure error.txt exists as early as possible and mark entry
             StartupLog("Startup.Program.Begin");
-                try { Zer0Talk.Utilities.AppDataPaths.MigrateIfNeeded(); } catch { }
             // Start 1Hz heartbeat for first 30 seconds
             try
             {
@@ -258,16 +266,22 @@ internal sealed class Program
                     Zer0Talk.Utilities.RuntimeFlags.ShowDebugUi = true;
                     StartupLog("Startup.DebugUi.Enabled");
                 }
-                else if (string.Equals(a, "--profile", StringComparison.OrdinalIgnoreCase))
-                {
-                    var val = (i + 1) < argv.Length ? argv[i + 1] : null;
-                    Zer0Talk.Utilities.AppDataPaths.SetProfileSuffix(val);
-                    if (!string.IsNullOrWhiteSpace(val)) StartupLog($"Startup.Profile={val}");
-                    i++;
-                }
+                else if (string.Equals(a, "--profile", StringComparison.OrdinalIgnoreCase)) i++;
             }
         }
         catch { }
+
+        try
+        {
+            if (AppDataPaths.ProfileSuffix is null) AppDataPaths.MigrateIfNeeded();
+            else Directory.CreateDirectory(AppDataPaths.Root);
+            StartupLog($"Startup.Profile={UserProfileManager.CurrentProfileName}");
+        }
+        catch (Exception ex)
+        {
+            StartupLog($"Startup.ProfileInitialization.Error: {ex.Message}");
+            throw;
+        }
 
         // Preflight: ensure crypto library is initialized; defer settings decryption until after unlock
         try { SodiumCore.Init(); }
@@ -314,20 +328,6 @@ internal sealed class Program
         {
             StartupLog("Startup.StartWithClassicDesktopLifetime.Begin");
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args ?? Array.Empty<string>());
-            // After framework initialized, attempt to set application icon from embedded .ico (best-effort, with PNG fallback)
-            try
-            {
-                string assetsDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Icons");
-                string icoPath = System.IO.Path.Combine(assetsDir, "Icon.ico");
-                string pngPath = System.IO.Path.Combine(assetsDir, "Icon.png");
-                string? chosen = null;
-                if (System.IO.File.Exists(icoPath)) chosen = icoPath; else if (System.IO.File.Exists(pngPath)) chosen = pngPath;
-                if (chosen != null && Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime life && life.MainWindow != null)
-                {
-                    try { life.MainWindow.Icon = new Avalonia.Controls.WindowIcon(chosen); } catch { }
-                }
-            }
-            catch { }
             StartupLog("Startup.StartWithClassicDesktopLifetime.End");
         }
         catch (PlatformNotSupportedException ex)

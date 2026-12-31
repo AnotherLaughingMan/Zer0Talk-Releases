@@ -695,6 +695,7 @@ namespace Zer0Talk.ViewModels
     public ICommand? TestWarningToastCommand { get; }
     public ICommand? TestErrorToastCommand { get; }
     public ICommand? TestMessageToastCommand { get; }
+    public ICommand RequestLinkPreviewCommand { get; }
     public ICommand NextMessageSearchResultCommand { get; }
     public ICommand PreviousMessageSearchResultCommand { get; }
     public ICommand ClearMessageSearchCommand { get; }
@@ -1066,6 +1067,7 @@ namespace Zer0Talk.ViewModels
                 }
                 catch { }
             });
+            RequestLinkPreviewCommand = new RelayCommand(p => RequestLinkPreview(p as Message));
             DismissPortAlertCommand = new RelayCommand(_ => { _portAlertCts?.Cancel(); PortAlertVisible = false; });
             ToggleDiagnosticsSensitiveCommand = new RelayCommand(_ => { DiagnosticsSensitive = !DiagnosticsSensitive; NotifyDiagnostics(); });
             SimulateInviteCommand = new RelayCommand(_ => { try { AppServices.ContactRequests.SimulateInboundRequest(); HasPendingInvites = AppServices.ContactRequests.PendingInboundRequests.Count > 0; } catch { } });
@@ -2897,6 +2899,7 @@ namespace Zer0Talk.ViewModels
             if (!LinkPreviewService.TryExtractFirstUrl(content, out var url))
             {
                 CancelPreviewFetch(message.Id);
+                message.CanRequestLinkPreview = false;
                 if (message.LinkPreview != null)
                 {
                     message.LinkPreview = null;
@@ -2910,10 +2913,19 @@ namespace Zer0Talk.ViewModels
                 string.Equals(existing.Url, url, StringComparison.OrdinalIgnoreCase) &&
                 (DateTime.UtcNow - existing.FetchedUtc) <= LinkPreviewService.PreviewCacheDuration)
             {
+                message.CanRequestLinkPreview = false;
+                return;
+            }
+
+            if (!ShouldAutomaticallyPreviewMessage(message))
+            {
+                CancelPreviewFetch(message.Id);
+                message.CanRequestLinkPreview = true;
                 return;
             }
 
             CancelPreviewFetch(message.Id);
+            message.CanRequestLinkPreview = false;
 
             if (forceRefresh && existing != null && !string.Equals(existing.Url, url, StringComparison.OrdinalIgnoreCase))
             {
@@ -2921,6 +2933,42 @@ namespace Zer0Talk.ViewModels
                 PersistLinkPreview(message, null);
             }
 
+            StartLinkPreviewFetch(message, url);
+        }
+
+        private bool ShouldAutomaticallyPreviewMessage(Message message)
+        {
+            var senderUid = TrimUidPrefix(message.SenderUID ?? string.Empty);
+            var currentUid = TrimUidPrefix(AppServices.Identity.UID ?? string.Empty);
+            if (!string.IsNullOrWhiteSpace(currentUid)
+                && string.Equals(senderUid, currentUid, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var contact = AppServices.Contacts.Contacts.FirstOrDefault(candidate =>
+                string.Equals(TrimUidPrefix(candidate.UID ?? string.Empty), senderUid, StringComparison.OrdinalIgnoreCase));
+            return contact?.IsVerified == true || contact?.PublicKeyVerified == true;
+        }
+
+        private void RequestLinkPreview(Message? message)
+        {
+            if (message == null || !message.CanRequestLinkPreview) return;
+            if (!LinkPreviewService.TryExtractFirstUrl(message.Content, out var url))
+            {
+                message.CanRequestLinkPreview = false;
+                return;
+            }
+
+            if (LinkPreviewService.IsBlockedShortUrl(url, out var blockedUrl, out var blockedHost))
+            {
+                NotifyShortUrlRejected(blockedHost, blockedUrl, isOpenAttempt: false);
+                message.CanRequestLinkPreview = false;
+                return;
+            }
+
+            message.CanRequestLinkPreview = false;
+            CancelPreviewFetch(message.Id);
             StartLinkPreviewFetch(message, url);
         }
 
@@ -2938,11 +2986,20 @@ namespace Zer0Talk.ViewModels
                 try
                 {
                     preview = await AppServices.LinkPreview.GetPreviewAsync(url, cts.Token).ConfigureAwait(false);
-                    if (preview == null) return;
+                    if (preview == null)
+                    {
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            if (message.LinkPreview == null && LinkPreviewService.TryExtractFirstUrl(message.Content, out _))
+                                message.CanRequestLinkPreview = true;
+                        });
+                        return;
+                    }
                     PersistLinkPreview(message, preview);
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                     {
                         message.LinkPreview = preview;
+                        message.CanRequestLinkPreview = false;
                     });
                 }
                 catch (OperationCanceledException)
@@ -2952,6 +3009,11 @@ namespace Zer0Talk.ViewModels
                 catch (Exception ex)
                 {
                     try { Zer0Talk.Utilities.ErrorLogger.LogException(ex, source: "UI.LinkPreviewFetch"); } catch { }
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        if (message.LinkPreview == null && LinkPreviewService.TryExtractFirstUrl(message.Content, out _))
+                            message.CanRequestLinkPreview = true;
+                    });
                 }
                 finally
                 {
@@ -3845,6 +3907,7 @@ namespace Zer0Talk.ViewModels
         public string LocalizedPresenceLabel => Services.AppServices.Localization.GetString("MainWindow.Presence", "Presence");
         public string LocalizedPublicKeyLabel => Services.AppServices.Localization.GetString("Settings.PublicKey", "Public Key");
         public string LocalizedBioLabel => Services.AppServices.Localization.GetString("Settings.Bio", "Bio");
+        public string LocalizedUnverifiedProfileInfoWarning => Services.AppServices.Localization.GetString("MainWindow.UnverifiedProfileInfoWarning", "Unverified profile details may contain misleading links or contact information.");
         public string LocalizedCopyPublicKey => Services.AppServices.Localization.GetString("MainWindow.CopyPublicKey", "Copy Public Key");
         public string LocalizedSave => Services.AppServices.Localization.GetString("Common.Save", "Save");
         public string LocalizedCloseEsc => Services.AppServices.Localization.GetString("MainWindow.CloseEsc", "Close (Esc)");
@@ -3942,6 +4005,7 @@ namespace Zer0Talk.ViewModels
             OnPropertyChanged(nameof(LocalizedPresenceLabel));
             OnPropertyChanged(nameof(LocalizedPublicKeyLabel));
             OnPropertyChanged(nameof(LocalizedBioLabel));
+            OnPropertyChanged(nameof(LocalizedUnverifiedProfileInfoWarning));
             OnPropertyChanged(nameof(LocalizedCopyPublicKey));
             OnPropertyChanged(nameof(LocalizedSave));
             OnPropertyChanged(nameof(LocalizedCloseEsc));

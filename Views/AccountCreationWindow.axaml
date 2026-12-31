@@ -34,6 +34,7 @@
   <!-- No email verification. UID derives from your keypair. -->
 
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+  <Button Content="Switch Profile…" Click="SwitchProfile_Click"/>
   <Button Content="{Binding LocalizedCancel}" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}"/>
   <Button Content="{Binding LocalizedCreate}" Command="{Binding CreateCommand}" IsDefault="True"/>
       </StackPanel>

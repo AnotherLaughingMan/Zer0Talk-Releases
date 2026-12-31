@@ -8,6 +8,7 @@ namespace Zer0Talk.Utilities
         public const string NewRootName = "Zer0Talk";
         public const string OldRootName = "P2PTalk";
         private static string? _profileSuffix; // optional, set via CLI to isolate roots per instance
+        public static string? ProfileSuffix => _profileSuffix;
 
         public static void SetProfileSuffix(string? suffix)
         {

@@ -1,13 +1,44 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using Xunit;
 using Zer0Talk.Models;
 using Zer0Talk.Services;
+using Zer0Talk.Utilities;
 
 namespace Zer0Talk.Tests;
 
-public class ContactsIpcEndpointServiceTests
+public class ContactsIpcEndpointServiceTests : IDisposable
 {
+    private readonly string _testDataRoot;
+    private readonly System.Collections.Generic.List<ContactManager> _managers = new();
+
+    public ContactsIpcEndpointServiceTests()
+    {
+        AppDataPaths.SetProfileSuffix("tests-contacts-ipc-" + Guid.NewGuid().ToString("N"));
+        _testDataRoot = AppDataPaths.Root;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            foreach (var manager in _managers) manager.FlushPendingSaves();
+            if (Directory.Exists(_testDataRoot)) Directory.Delete(_testDataRoot, recursive: true);
+        }
+        finally
+        {
+            AppDataPaths.SetProfileSuffix(null);
+        }
+    }
+
+    private ContactManager CreateContactManager()
+    {
+        var manager = new ContactManager();
+        _managers.Add(manager);
+        return manager;
+    }
+
     [Fact]
     public void Constructor_NullBridge_Throws()
     {
@@ -17,7 +48,7 @@ public class ContactsIpcEndpointServiceTests
     [Fact]
     public void TryHandleRequest_GetContactsList_ReturnsSnapshotJson()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
         using var endpoint = new ContactsIpcEndpointService(bridge);
@@ -35,7 +66,7 @@ public class ContactsIpcEndpointServiceTests
     [Fact]
     public void TryHandleRequest_UnknownCommand_ReturnsFalse()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
         using var endpoint = new ContactsIpcEndpointService(bridge);
@@ -49,7 +80,7 @@ public class ContactsIpcEndpointServiceTests
     [Fact]
     public void ContactsChanged_RaisesNotificationJson()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
         using var endpoint = new ContactsIpcEndpointService(bridge);
@@ -74,7 +105,7 @@ public class ContactsIpcEndpointServiceTests
     [Fact]
     public void ContactsChanged_RaisesDeltaNotificationJson()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
         using var endpoint = new ContactsIpcEndpointService(bridge);

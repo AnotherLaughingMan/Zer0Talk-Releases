@@ -6,6 +6,8 @@
 // TODO[ANCHOR]: SettingsService - Load/Save encrypted settings container
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,6 +23,7 @@ namespace Zer0Talk.Services;
 public partial class SettingsService
 {
     private readonly P2EContainer _container;
+    private readonly object _saveGate = new();
     private const string FileName = "settings.p2e";
     private const int LegacyLockHotkeyKey = 68;
     private const int LegacyClearInputHotkeyKey = 82;
@@ -88,10 +91,10 @@ public partial class SettingsService
             var json = System.Text.Encoding.UTF8.GetString(bytes);
             var loaded = JsonSerializer.Deserialize<AppSettings>(json) ?? throw new InvalidDataException("Invalid settings content");
             Settings = loaded;
-            var hotkeysNormalized = NormalizeHotkeySettings(Settings);
-            if (hotkeysNormalized)
+            var settingsNormalized = NormalizeHotkeySettings(Settings) | NormalizeMessageRateLimitSettings(Settings);
+            if (settingsNormalized)
             {
-                try { Save(passphrase); } catch { }
+                TrySave(passphrase);
             }
             
             // Sync logging state with settings after load (Debug builds only)
@@ -146,27 +149,97 @@ public partial class SettingsService
 
     public void Save(string passphrase)
     {
-        try
+        TrySave(passphrase);
+    }
+
+    public bool TrySave(string passphrase)
+    {
+        lock (_saveGate)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(GetPath())!);
-            var json = JsonSerializer.Serialize(Settings, SerializationDefaults.Indented);
-            var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-            var path = GetPath();
-            _container.SaveFile(path, bytes, passphrase);
-            Logger.Log($"Settings saved: {path} ({bytes.Length} bytes before encryption)");
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"Settings save failed: {ex.Message}");
-            // Swallow to avoid crashing the app on save
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(GetPath())!);
+                var json = JsonSerializer.Serialize(Settings, SerializationDefaults.Indented);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+                var path = GetPath();
+                _container.SaveFile(path, bytes, passphrase);
+                Logger.Log($"Settings saved: {path} ({bytes.Length} bytes before encryption)");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Settings save failed: {ex.Message}");
+                return false;
+            }
         }
     }
 
     public void ResetToDefaults(string passphrase)
     {
+        var activeMutes = (Settings.UnverifiedContactMuteUntilUtc ?? new Dictionary<string, DateTime>())
+            .Where(entry => entry.Value > DateTime.UtcNow)
+            .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase);
         Settings = CreateDefaultSettings();
+        Settings.UnverifiedContactMuteUntilUtc = activeMutes;
         Save(passphrase);
         Logger.Log("Settings reset to defaults and re-encrypted with current passphrase.");
+    }
+
+    private static bool NormalizeMessageRateLimitSettings(AppSettings settings)
+    {
+        var changed = false;
+        changed |= ClampSetting(settings.UnverifiedMessageMaxPerWindow, 1, 1000, value => settings.UnverifiedMessageMaxPerWindow = value);
+        changed |= ClampSetting(settings.UnverifiedMessageWindowMinutes, 1, 60, value => settings.UnverifiedMessageWindowMinutes = value);
+        changed |= ClampSetting(settings.UnverifiedMessageMuteThreshold, 1, 1000, value => settings.UnverifiedMessageMuteThreshold = value);
+        changed |= ClampSetting(settings.UnverifiedMessageMuteBaseHours, 1, 8760, value => settings.UnverifiedMessageMuteBaseHours = value);
+        changed |= ClampSetting(settings.UnverifiedMessageMuteAdditionalHours, 0, 8760, value => settings.UnverifiedMessageMuteAdditionalHours = value);
+
+        var previous = settings.UnverifiedContactMuteUntilUtc ?? new Dictionary<string, DateTime>();
+        if (settings.UnverifiedContactMuteUntilUtc is null)
+            changed = true;
+        var normalized = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        var now = DateTime.UtcNow;
+        foreach (var entry in previous)
+        {
+            var uid = NormalizeMuteUid(entry.Key);
+            var untilUtc = entry.Value.Kind == DateTimeKind.Utc ? entry.Value : entry.Value.ToUniversalTime();
+            if (string.IsNullOrWhiteSpace(uid) || untilUtc <= now)
+            {
+                changed = true;
+                continue;
+            }
+
+            if (normalized.TryGetValue(uid, out var existing))
+            {
+                if (untilUtc > existing) normalized[uid] = untilUtc;
+                changed = true;
+            }
+            else
+            {
+                normalized[uid] = untilUtc;
+                if (!string.Equals(uid, entry.Key, StringComparison.Ordinal) || entry.Value.Kind != DateTimeKind.Utc)
+                    changed = true;
+            }
+        }
+
+        if (previous.Count != normalized.Count)
+            changed = true;
+        settings.UnverifiedContactMuteUntilUtc = normalized;
+        return changed;
+    }
+
+    private static bool ClampSetting(int current, int minimum, int maximum, Action<int> setValue)
+    {
+        var normalized = Math.Clamp(current, minimum, maximum);
+        if (current == normalized) return false;
+        setValue(normalized);
+        return true;
+    }
+
+    private static string NormalizeMuteUid(string uid)
+    {
+        var normalized = uid?.Trim() ?? string.Empty;
+        return normalized.StartsWith("usr-", StringComparison.OrdinalIgnoreCase) ? normalized[4..] : normalized;
     }
 
     private static string GetPath()

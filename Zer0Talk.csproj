@@ -102,6 +102,7 @@
     <AvaloniaResource Include="Assets\Icons\Special\Encrypted.ico" />
     <AvaloniaResource Include="Assets\Icons\Status\Away.ico" />
     <AvaloniaResource Include="Assets\Icons\Status\DND.ico" />
+    <AvaloniaResource Include="Assets\Icons\Icon.png" Condition="Exists('Assets\Icons\Icon.png')" />
     <!-- Default IP Block List -->
     <EmbeddedResource Include="Assets\Security\default-ip-blocklist.txt" />
     <!-- Default community relay list -->

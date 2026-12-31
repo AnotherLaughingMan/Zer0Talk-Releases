@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Zer0Talk.Containers;
@@ -24,6 +25,10 @@ namespace Zer0Talk.Services
         MergedExisting = 2,
     }
 
+    public sealed record ContactBackupCreateResult(bool Succeeded, string? BackupPath, int ContactCount, string? Error);
+    public sealed record ContactBackupVerificationResult(int TotalFiles, int VerifiedFiles, int UnreadableFiles, string? NewestVerifiedBackupPath, int NewestVerifiedContactCount, string? Error);
+    public sealed record ContactBackupRestoreResult(bool Succeeded, string? RestoredBackupPath, string? SafetyBackupPath, int ContactCount, string? Error);
+
     public partial class ContactManager
     {
         private const string FileName = "contacts.p2e";
@@ -31,6 +36,10 @@ namespace Zer0Talk.Services
         private readonly List<Contact> _contacts = new();
         // Protect concurrent save/read of the contacts list when persisting asynchronously
         private readonly object _saveLock = new();
+        private readonly object _pendingSaveLock = new();
+        private readonly HashSet<Task<bool>> _pendingSaves = new();
+        private bool _loaded;
+        private bool _loadFailed;
         public IReadOnlyList<Contact> Contacts => _contacts;
         public event Action? Changed;
 
@@ -57,7 +66,193 @@ namespace Zer0Talk.Services
 
         private static string BuildBackupPath(DateTime utc)
         {
-            return Path.Combine(GetBackupDirectory(), $"contacts-{utc:yyyyMMdd-HHmmss}.p2e");
+            return Path.Combine(GetBackupDirectory(), $"contacts-{utc:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.p2e");
+        }
+
+        public ContactBackupCreateResult CreateBackup(string passphrase)
+        {
+            lock (_saveLock)
+            {
+                if (_loadFailed) return new(false, null, 0, "Contacts could not be loaded. Recover them before creating a backup.");
+                if (!_loaded) return new(false, null, 0, "Contacts are not loaded yet.");
+                return CreateBackupSnapshotUnsafe(passphrase);
+            }
+        }
+
+        public ContactBackupVerificationResult VerifyBackups(string passphrase)
+        {
+            lock (_saveLock)
+            {
+                var directory = GetBackupDirectory();
+                if (!Directory.Exists(directory)) return new(0, 0, 0, null, 0, null);
+
+                string[] backupPaths;
+                try
+                {
+                    backupPaths = Directory.GetFiles(directory, "contacts-*.p2e")
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .ToArray();
+                }
+                catch (Exception ex)
+                {
+                    return new(0, 0, 0, null, 0, ex.Message);
+                }
+
+                var verified = 0;
+                var unreadable = 0;
+                string? newestVerifiedPath = null;
+                var newestVerifiedCount = 0;
+                foreach (var backupPath in backupPaths)
+                {
+                    if (!TryLoadContactsFromFile(backupPath, passphrase, out var contacts))
+                    {
+                        unreadable++;
+                        continue;
+                    }
+
+                    verified++;
+                    if (newestVerifiedPath is null)
+                    {
+                        newestVerifiedPath = backupPath;
+                        newestVerifiedCount = contacts.Count;
+                    }
+                }
+
+                Logger.Log($"Contacts backup verification completed: verified={verified}, unreadable={unreadable}, total={backupPaths.Length}");
+                return new(backupPaths.Length, verified, unreadable, newestVerifiedPath, newestVerifiedCount, null);
+            }
+        }
+
+        public ContactBackupRestoreResult RestoreLatestVerifiedBackup(string passphrase)
+        {
+            ContactBackupRestoreResult result;
+            lock (_saveLock)
+            {
+                result = RestoreLatestVerifiedBackupUnsafe(passphrase, GetPath());
+            }
+
+            if (result.Succeeded) Changed?.Invoke();
+            return result;
+        }
+
+        private ContactBackupCreateResult CreateBackupSnapshotUnsafe(string passphrase, bool pruneBackups = true)
+        {
+            var backupPath = BuildBackupPath(DateTime.UtcNow);
+            var json = JsonSerializer.Serialize(_contacts, SerializationDefaults.Indented);
+            var bytes = Encoding.UTF8.GetBytes(json);
+
+            try
+            {
+                Directory.CreateDirectory(GetBackupDirectory());
+                _container.SaveFile(backupPath, bytes, passphrase);
+                if (!TryLoadContactsFromFile(backupPath, passphrase, out var verifiedContacts)
+                    || !HaveSameContactUids(_contacts, verifiedContacts))
+                {
+                    return new(false, backupPath, _contacts.Count, "The saved backup could not be verified against the current contact list.");
+                }
+
+                if (pruneBackups)
+                {
+                    var keep = 5;
+                    var maxAgeDays = 30;
+                    try
+                    {
+                        keep = Math.Max(1, AppServices.Settings.Settings.ContactBackupMaxFiles);
+                        maxAgeDays = Math.Max(0, AppServices.Settings.Settings.ContactBackupMaxAgeDays);
+                    }
+                    catch { }
+                    PruneBackups(keep, maxAgeDays);
+                }
+
+                Logger.Log($"Contacts backup created and verified: {backupPath} (contacts={verifiedContacts.Count})");
+                return new(true, backupPath, verifiedContacts.Count, null);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Contacts backup creation failed: {ex.Message}");
+                return new(false, backupPath, _contacts.Count, ex.Message);
+            }
+        }
+
+        private ContactBackupRestoreResult RestoreLatestVerifiedBackupUnsafe(string passphrase, string targetPath)
+        {
+            var backupDirectory = GetBackupDirectory();
+            if (!Directory.Exists(backupDirectory))
+            {
+                return new(false, null, null, 0, "No contacts backup folder exists for this profile.");
+            }
+
+            string[] backupPaths;
+            try
+            {
+                backupPaths = Directory.GetFiles(backupDirectory, "contacts-*.p2e")
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .ToArray();
+            }
+            catch (Exception ex)
+            {
+                return new(false, null, null, 0, $"Could not scan contacts backups: {ex.Message}");
+            }
+
+            string? selectedBackup = null;
+            List<Contact>? recoveredContacts = null;
+            foreach (var backupPath in backupPaths)
+            {
+                if (!TryLoadContactsFromFile(backupPath, passphrase, out var candidateContacts)) continue;
+                selectedBackup = backupPath;
+                recoveredContacts = candidateContacts;
+                break;
+            }
+
+            if (selectedBackup is null || recoveredContacts is null)
+            {
+                return new(false, null, null, 0, "No readable contacts backup was found for this profile and passphrase.");
+            }
+
+            string? safetyBackupPath = null;
+            if (_loaded && !_loadFailed)
+            {
+                var safetyBackup = CreateBackupSnapshotUnsafe(passphrase, pruneBackups: false);
+                if (!safetyBackup.Succeeded)
+                {
+                    return new(false, selectedBackup, null, 0, $"Could not create a safety backup before restore: {safetyBackup.Error}");
+                }
+                safetyBackupPath = safetyBackup.BackupPath;
+            }
+
+            try
+            {
+                var payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(recoveredContacts, SerializationDefaults.Indented));
+                _container.SaveFile(targetPath, payload, passphrase);
+                _contacts.Clear();
+                _contacts.AddRange(recoveredContacts);
+                _loadFailed = false;
+                _loaded = true;
+                var keep = 5;
+                var maxAgeDays = 30;
+                try
+                {
+                    keep = Math.Max(1, AppServices.Settings.Settings.ContactBackupMaxFiles);
+                    maxAgeDays = Math.Max(0, AppServices.Settings.Settings.ContactBackupMaxAgeDays);
+                }
+                catch { }
+                PruneBackups(keep, maxAgeDays);
+                Logger.Log($"Contacts restored from verified backup: {selectedBackup} (contacts={recoveredContacts.Count})");
+                return new(true, selectedBackup, safetyBackupPath, recoveredContacts.Count, null);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Contacts backup restore failed: {ex.Message}");
+                return new(false, selectedBackup, safetyBackupPath, 0, ex.Message);
+            }
+        }
+
+        private static bool HaveSameContactUids(IReadOnlyList<Contact> left, IReadOnlyList<Contact> right)
+        {
+            if (left.Count != right.Count) return false;
+            var leftUids = left.Select(contact => NormalizeUid(contact.UID)).OrderBy(uid => uid, StringComparer.OrdinalIgnoreCase);
+            var rightUids = right.Select(contact => NormalizeUid(contact.UID)).OrderBy(uid => uid, StringComparer.OrdinalIgnoreCase);
+            return leftUids.SequenceEqual(rightUids, StringComparer.OrdinalIgnoreCase);
         }
 
         private static void PruneBackups(int keep, int maxAgeDays)
@@ -112,7 +307,7 @@ namespace Zer0Talk.Services
                 }
                 catch { }
 
-                if (!File.Exists(path)) return;
+                if (!File.Exists(path) || new FileInfo(path).Length == 0) return;
                 var dir = GetBackupDirectory();
                 Directory.CreateDirectory(dir);
                 var backupPath = BuildBackupPath(DateTime.UtcNow);
@@ -180,49 +375,67 @@ namespace Zer0Talk.Services
 
         public void Load(string passphrase)
         {
-            var path = GetPath();
-            try
+            var notifyChanged = false;
+            lock (_saveLock)
             {
-                if (!File.Exists(path))
-                {
-                    TryRecoverMissingContacts(path);
-                }
+                if (_loaded) return;
 
-                if (!File.Exists(path))
+                var path = GetPath();
+                try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    Save(passphrase); // create empty encrypted container only when no recovery source exists
-                    return;
-                }
-                var bytes = _container.LoadFile(path, passphrase);
-                var json = Encoding.UTF8.GetString(bytes);
-                var list = JsonSerializer.Deserialize<List<Contact>>(json) ?? new List<Contact>();
-                var sanitized = SanitizeContacts(list, out var report);
-                _contacts.Clear();
-                _contacts.AddRange(sanitized);
-                // Initialize transient verification from persisted flag so UI shields render on startup
-                foreach (var c in _contacts)
-                {
-                    try { c.PublicKeyVerified = c.IsVerified || c.PublicKeyVerified; } catch { }
-                }
-                // Presence is transient and should be driven by live network updates; don't override on load.
-                if (report.Changed)
-                {
-                    try
+                    if (!File.Exists(path))
                     {
-                        Save(passphrase); // persist repairs
+                        TryRecoverMissingContacts(path);
+                    }
+
+                    if (!File.Exists(path))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                        _loadFailed = false;
+                        if (TrySave(passphrase, path)) _loaded = true;
+                        else _loadFailed = true;
+                        return;
+                    }
+
+                    var bytes = _container.LoadFile(path, passphrase);
+                    var json = Encoding.UTF8.GetString(bytes);
+                    var list = JsonSerializer.Deserialize<List<Contact>>(json) ?? new List<Contact>();
+                    var sanitized = SanitizeContacts(list, out var report);
+                    _contacts.Clear();
+                    _contacts.AddRange(sanitized);
+                    _loadFailed = false;
+                    _loaded = true;
+
+                    foreach (var c in _contacts)
+                    {
+                        try { c.PublicKeyVerified = c.IsVerified || c.PublicKeyVerified; } catch { }
+                    }
+
+                    if (report.Changed)
+                    {
+                        TrySave(passphrase, path);
                         Logger.Log($"Contacts sanitized: {report}");
                         Zer0Talk.Utilities.ErrorLogger.LogException(new InvalidOperationException(report.ToString()), source: "Contacts.Sanitize");
                     }
-                    catch { }
+
+                    notifyChanged = true;
                 }
-                Changed?.Invoke();
+                catch (Exception ex)
+                {
+                    _loadFailed = true;
+                    _loaded = false;
+                    Logger.Log($"Contacts load failed: {ex.Message}");
+                    notifyChanged = TryRestoreLatestBackup(path, passphrase);
+                }
             }
-            catch (Exception ex)
-            {
-                Logger.Log($"Contacts load failed: {ex.Message}");
-                // Keep in-memory list empty on failure
-            }
+
+            if (notifyChanged) Changed?.Invoke();
+        }
+
+        private bool TryRestoreLatestBackup(string targetPath, string passphrase)
+        {
+            var result = RestoreLatestVerifiedBackupUnsafe(passphrase, targetPath);
+            return result.Succeeded;
         }
 
         private static string TrimUidPrefix(string uid)
@@ -365,13 +578,23 @@ namespace Zer0Talk.Services
 
         public void Save(string passphrase)
         {
+            TrySave(passphrase, GetPath());
+        }
+
+        private bool TrySave(string passphrase, string path)
+        {
             try
             {
                 lock (_saveLock)
                 {
+                    if (_loadFailed)
+                    {
+                        Logger.Log("Contacts save skipped because the existing contact file failed to load; recover contacts before saving.");
+                        return false;
+                    }
+
                     var json = JsonSerializer.Serialize(_contacts, SerializationDefaults.Indented);
                     var bytes = Encoding.UTF8.GetBytes(json);
-                    var path = GetPath();
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     TryBackupExistingContacts(path);
                     var sw = Stopwatch.StartNew();
@@ -382,6 +605,7 @@ namespace Zer0Talk.Services
                     }
                     catch { }
                     _container.SaveFile(path, bytes, passphrase);
+                    _loaded = true;
                     sw.Stop();
                     Logger.Log($"Contacts saved: {path} ({bytes.Length} bytes before encryption)");
                     try
@@ -390,13 +614,50 @@ namespace Zer0Talk.Services
                             Zer0Talk.Utilities.LoggingPaths.TryWrite(Zer0Talk.Utilities.LoggingPaths.UI, $"{DateTime.Now:O} [Contacts] Save complete size={bytes.Length} elapsedMs={sw.ElapsedMilliseconds}\n");
                     }
                     catch { }
+
+                    return true;
                 }
             }
             catch (Exception ex)
             {
                 Logger.Log($"Contacts save failed: {ex.Message}");
                 try { if (Utilities.LoggingPaths.Enabled) Zer0Talk.Utilities.LoggingPaths.TryWrite(Zer0Talk.Utilities.LoggingPaths.UI, $"{DateTime.Now:O} [Contacts] Save FAILED: {ex.Message}\n"); } catch { }
+                return false;
             }
+        }
+
+        public bool FlushPendingSaves()
+        {
+            var succeeded = true;
+            while (true)
+            {
+                Task<bool>[] pending;
+                lock (_pendingSaveLock) pending = _pendingSaves.ToArray();
+                if (pending.Length == 0) return succeeded;
+
+                try { Task.WaitAll(pending); }
+                catch (AggregateException ex)
+                {
+                    Logger.Warning($"Waiting for contact saves failed: {ex.GetBaseException().Message}", source: nameof(ContactManager), categoryOverride: "contacts");
+                    succeeded = false;
+                }
+
+                if (pending.Any(task => task.Status != TaskStatus.RanToCompletion || !task.Result)) succeeded = false;
+            }
+        }
+
+        private void QueueSave(string passphrase, string path)
+        {
+            var task = Task.Run(() => TrySave(passphrase, path));
+            lock (_pendingSaveLock) _pendingSaves.Add(task);
+            _ = task.ContinueWith(
+                completed =>
+                {
+                    lock (_pendingSaveLock) _pendingSaves.Remove(completed);
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
         public bool AddContact(Contact contact, string passphrase)
@@ -429,11 +690,9 @@ namespace Zer0Talk.Services
                 }
             }
 
+            var path = GetPath();
             Changed?.Invoke();
-            _ = System.Threading.Tasks.Task.Run(() =>
-            {
-                try { Save(passphrase); } catch { }
-            });
+            QueueSave(passphrase, path);
 
             return outcome;
         }
@@ -517,7 +776,12 @@ namespace Zer0Talk.Services
 
                 if (importedCount > 0 || mergedCount > 0)
                 {
-                    Save(passphrase);
+                    lock (_saveLock)
+                    {
+                        var wasLoadFailed = _loadFailed;
+                        _loadFailed = false;
+                        if (!TrySave(passphrase, GetPath())) _loadFailed = wasLoadFailed;
+                    }
                     Changed?.Invoke();
                 }
 
@@ -632,7 +896,8 @@ namespace Zer0Talk.Services
                 var next = string.IsNullOrWhiteSpace(relayAddress) ? null : relayAddress.Trim();
                 if (string.Equals(c.PreferredRelay, next, StringComparison.OrdinalIgnoreCase)) return;
                 c.PreferredRelay = next;
-                Task.Run(() => Save(passphrase));
+                var path = GetPath();
+                QueueSave(passphrase, path);
             }
             catch { }
         }

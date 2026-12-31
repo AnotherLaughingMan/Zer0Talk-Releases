@@ -35,6 +35,11 @@ namespace Zer0Talk.Services
     private readonly ConcurrentDictionary<string, PendingContactRequest> _pendingInbound = new();
     // Map UID -> latest nonce (helps with de-dupe)
     private readonly ConcurrentDictionary<string, string> _uidToNonce = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _inboundRequestGate = new();
+    private readonly Dictionary<string, DateTime> _recentInboundRequestUids = new(StringComparer.OrdinalIgnoreCase);
+    public const int MaxPendingInboundRequests = 50;
+    private const int MaxInboundRequestHistoryEntries = 4096;
+    private static readonly TimeSpan InboundRequestUidCooldown = TimeSpan.FromMinutes(5);
     // Verification state (ephemeral, session-based). Keep timestamps so stale intents cannot auto-complete new ceremonies.
     private readonly ConcurrentDictionary<string, DateTime> _verifyInitiatedUtc = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTime> _verifyReceivedUtc = new(StringComparer.OrdinalIgnoreCase);

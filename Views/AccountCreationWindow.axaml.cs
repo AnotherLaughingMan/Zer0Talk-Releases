@@ -11,6 +11,8 @@ namespace Zer0Talk.Views
     public partial class AccountCreationWindow : Window
     {
     private bool _allowClose;
+
+        internal void AllowCloseForRestart() => _allowClose = true;
         
         private static void Log(string msg)
         {
@@ -43,17 +45,24 @@ namespace Zer0Talk.Views
                 Log($"AccountCreationWindow.CanCancel.Set={vm.CanCancel}");
                 
                 vm.CloseRequested += (_, __) => { Log("AccountCreationWindow.CloseRequested"); _allowClose = true; Close(); };
-                this.Closing += (s, e) => { Log($"AccountCreationWindow.Closing allowClose={_allowClose}"); if (!_allowClose) { e.Cancel = true; this.Topmost = true; } };
+                this.Closing += (s, e) => { Log($"AccountCreationWindow.Closing allowClose={_allowClose}"); if (!_allowClose && !Zer0Talk.Services.AppServices.IsShutdownRequested) { e.Cancel = true; this.Topmost = true; } };
                 this.Closed += (s, e) => { Log("AccountCreationWindow.Closed"); };
                 
                 Log("AccountCreationWindow.ctor.Complete");
             }
+
             catch (System.Exception ex)
             {
                 Log($"AccountCreationWindow.ctor.Error: {ex.GetType().Name} - {ex.Message}");
                 Zer0Talk.Utilities.ErrorLogger.LogException(ex, source: "AccountCreationWindow.ctor.Error");
                 throw;
             }
+        }
+
+        private async void SwitchProfile_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            var switcher = new ProfileSwitcherWindow { Topmost = true };
+            await switcher.ShowDialog(this);
         }
 
         protected override void OnClosed(System.EventArgs e)

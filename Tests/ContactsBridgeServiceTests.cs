@@ -1,17 +1,48 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using Xunit;
 using Zer0Talk.Models;
 using Zer0Talk.Services;
+using Zer0Talk.Utilities;
 
 namespace Zer0Talk.Tests;
 
-public class ContactsBridgeServiceTests
+public class ContactsBridgeServiceTests : IDisposable
 {
+    private readonly string _testDataRoot;
+    private readonly System.Collections.Generic.List<ContactManager> _managers = new();
+
+    public ContactsBridgeServiceTests()
+    {
+        AppDataPaths.SetProfileSuffix("tests-contacts-bridge-" + Guid.NewGuid().ToString("N"));
+        _testDataRoot = AppDataPaths.Root;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            foreach (var manager in _managers) manager.FlushPendingSaves();
+            if (Directory.Exists(_testDataRoot)) Directory.Delete(_testDataRoot, recursive: true);
+        }
+        finally
+        {
+            AppDataPaths.SetProfileSuffix(null);
+        }
+    }
+
+    private ContactManager CreateContactManager()
+    {
+        var manager = new ContactManager();
+        _managers.Add(manager);
+        return manager;
+    }
+
     [Fact]
     public void Constructor_NullDependencies_Throws()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
 
         Assert.Throws<ArgumentNullException>(() => new ContactsBridgeService(null!, notifications));
@@ -21,7 +52,7 @@ public class ContactsBridgeServiceTests
     [Fact]
     public void GetSnapshot_MapsContactsAndUnreadCounts()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
 
@@ -49,7 +80,7 @@ public class ContactsBridgeServiceTests
     [Fact]
     public void GetSnapshotJson_ReturnsValidPayload()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
 
@@ -66,7 +97,7 @@ public class ContactsBridgeServiceTests
     [Fact]
     public void GetSnapshot_NormalizesUppercaseUsrPrefix()
     {
-        var contacts = new ContactManager();
+        var contacts = CreateContactManager();
         var notifications = new NotificationService();
         using var bridge = new ContactsBridgeService(contacts, notifications);
 

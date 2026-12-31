@@ -96,14 +96,20 @@ public sealed class MarkdownParserTests
     }
 
     [Fact]
-    public void MessageView_AppliesEmojiOnlyFontSizeToInlineText()
+    public void MessageView_PreservesMarkdownAndLargeEmojiAcrossParagraphs()
     {
-        var view = new MarkdownMessageView { Markdown = "😀", IsEmojiOnly = true };
+        var view = new MarkdownMessageView { Markdown = "😀\n\n❤️", IsEmojiOnly = true };
 
-        Assert.Equal(72, Assert.IsType<TextBlock>(view.Content).FontSize);
+        var emojiParagraphs = Assert.IsType<StackPanel>(view.Content);
+        Assert.Collection(emojiParagraphs.Children,
+            first => Assert.Equal(72, Assert.IsType<TextBlock>(first).FontSize),
+            second => Assert.Equal(72, Assert.IsType<TextBlock>(second).FontSize));
 
+        view.Markdown = "**bold**";
         view.IsEmojiOnly = false;
 
-        Assert.Equal(16, Assert.IsType<TextBlock>(view.Content).FontSize);
+        var markdown = Assert.IsType<TextBlock>(view.Content);
+        Assert.Equal(16, markdown.FontSize);
+        Assert.Equal(FontWeight.Bold, Assert.IsType<Span>(Assert.Single(markdown.Inlines!)).FontWeight);
     }
 }
