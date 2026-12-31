@@ -188,7 +188,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
             this.Opened += (_, __) => AttachFlickerWatchers();
             this.Opened += (_, __) => InitializeMessageInputSizing();
             this.Opened += (_, __) => InitializeNotificationBellFlash();
-            this.Activated += (_, __) => WriteUiCategory("[Window]", "Activated");
+            this.Activated += (_, __) =>
+            {
+                WriteUiCategory("[Window]", "Activated");
+                _ = FlushSelectedConversationReadStateAfterActivationAsync();
+            };
             this.Deactivated += (_, __) => WriteUiCategory("[Window]", "Deactivated");
         }
         catch { }
@@ -2331,6 +2335,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         catch { }
     }
 
+    private async Task FlushSelectedConversationReadStateAfterActivationAsync()
+    {
+        try
+        {
+            // Let the native taskbar restore/activation complete before doing synchronous read-state I/O.
+            await Task.Delay(250).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    if (!IsVisible || !IsActive || WindowState == WindowState.Minimized) return;
+                    if (DataContext is MainWindowViewModel vm)
+                    {
+                        vm.FlushSelectedConversationReadState();
+                    }
+                }
+                catch { }
+            }, DispatcherPriority.Background);
+        }
+        catch { }
+    }
+
     private void FlushConversationReadStateForTransition()
     {
         try
@@ -2681,8 +2707,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                         var lb2 = this.FindControl<ListBox>("ContactsList") ?? lb;
                         if (lb2 != null)
                         {
+                            var wasAlreadySelected = ReferenceEquals(lb2.SelectedItem, contact);
                             lb2.SelectedItem = contact;
                             SafeLogContextTrace($"ContactsList_PointerPressed: selected {contact.UID}", e.Source);
+
+                            // SelectionChanged does not run when the active contact is clicked again.
+                            if (isLeft && wasAlreadySelected && !IsCompactModeEnabled() && IsActive && DataContext is MainWindowViewModel vm)
+                            {
+                                vm.FlushSelectedConversationReadState();
+                            }
 
                             if (isLeft && IsCompactModeEnabled())
                             {
@@ -3038,11 +3071,25 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         // (hotkey usage bypasses this confirmation)
         try
         {
-            var confirmed = await AppServices.Dialogs.ConfirmWarningAsync(
+            var confirmed = await AppServices.Dialogs.ConfirmWarningWithAlternateActionAsync(
                 "Lock & Log Out",
                 "Are you sure you want to lock and log out?\n\nYou'll need to re-enter your passphrase to unlock.",
                 "Lock & Log Out",
-                "Cancel");
+                "Cancel",
+                "Just Shutdown",
+                "Shuts down Zer0Talk without logging you out",
+                () =>
+                {
+                    AppServices.IsShutdownRequested = true;
+                    if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime)
+                    {
+                        lifetime.Shutdown();
+                    }
+                    else
+                    {
+                        AppServices.Shutdown();
+                    }
+                });
             
             if (confirmed)
             {
@@ -5769,7 +5816,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                 finally { win.Close(); _verifyReqPopup = null; _verifyReqUid = null; }
             };
             _verifyReqPopup = win;
-            win.ShowDialog(this);
+            win.Closed += (_, __) =>
+            {
+                if (!ReferenceEquals(_verifyReqPopup, win)) return;
+                _verifyReqPopup = null;
+                _verifyReqUid = null;
+            };
+            // Incoming verification requests arrive asynchronously. Keep this prompt modeless so it
+            // cannot disable the main window and make taskbar restoration beep or require another click.
+            win.Show(this);
+            win.Activate();
         }
         catch { }
     }

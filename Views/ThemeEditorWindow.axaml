@@ -4,7 +4,6 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:Zer0Talk.ViewModels"
     xmlns:cp="using:Zer0Talk.Controls.ColorPicker"
-    xmlns:materialIcons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
         x:Class="Zer0Talk.Views.ThemeEditorWindow"
         x:DataType="vm:ThemeEditorViewModel"

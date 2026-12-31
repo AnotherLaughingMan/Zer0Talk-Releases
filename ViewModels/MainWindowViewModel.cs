@@ -876,9 +876,6 @@ namespace Zer0Talk.ViewModels
             catch { }
             try
             {
-                var initialUnreadSnapshot = AppServices.UnreadState.GetSnapshot();
-                RefreshUnreadCountsFromSnapshot(initialUnreadSnapshot);
-
                 Action<IReadOnlyDictionary<string, int>> unreadSnapshotChanged = snapshot =>
                 {
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -888,6 +885,9 @@ namespace Zer0Talk.ViewModels
                 };
                 AppServices.UnreadState.SnapshotChanged += unreadSnapshotChanged;
                 _teardownActions.Add(() => AppServices.UnreadState.SnapshotChanged -= unreadSnapshotChanged);
+
+                // Subscribe before reading the initial state so changes during startup cannot be lost.
+                RefreshUnreadCountsFromSnapshot(AppServices.UnreadState.GetSnapshot());
             }
             catch { }
             try
@@ -2799,7 +2799,15 @@ namespace Zer0Talk.ViewModels
                 if (string.IsNullOrWhiteSpace(trimmed)) return;
                 var contact = Contacts.FirstOrDefault(c => string.Equals(TrimUidPrefix(c.UID ?? string.Empty), trimmed, StringComparison.OrdinalIgnoreCase));
                 if (contact == null) return;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => SelectedContact = contact);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    var alreadySelected = ReferenceEquals(SelectedContact, contact);
+                    SelectedContact = contact;
+                    if (alreadySelected && IsMainWindowReadable())
+                    {
+                        FlushSelectedConversationReadState();
+                    }
+                });
             }
             catch { }
         }
@@ -4639,6 +4647,22 @@ namespace Zer0Talk.ViewModels
                 try { AppServices.Notifications.MarkConversationMessageNoticesRead(peerUid); } catch { }
                 try { contact.UnreadCount = 0; } catch { }
                 try { AppServices.Contacts.Save(AppServices.Passphrase); } catch { }
+
+                var incomingIds = Messages
+                    .Where(message => message.Id != Guid.Empty
+                        && string.Equals(TrimUidPrefix(message.SenderUID ?? string.Empty), peerUid, StringComparison.OrdinalIgnoreCase))
+                    .Select(message => message.Id)
+                    .ToList();
+                if (incomingIds.Count > 0)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        foreach (var id in incomingIds)
+                        {
+                            try { await AppServices.Network.SendReadReceiptAsync(peerUid, id); } catch { }
+                        }
+                    });
+                }
             }
             catch { }
         }

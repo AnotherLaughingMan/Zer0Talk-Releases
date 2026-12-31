@@ -58,4 +58,33 @@ public class MessageModelTests
         Assert.DoesNotContain(nameof(Message.Content), changed);
         Assert.DoesNotContain(nameof(Message.RenderedContent), changed);
     }
+
+    [Theory]
+    [InlineData("😀")]
+    [InlineData("❤️")]
+    [InlineData("👨‍👩‍👧‍👦")]
+    [InlineData("🇺🇸")]
+    [InlineData("1️⃣")]
+    public void IsEmojiOnly_RecognizesEmojiSequences(string content)
+    {
+        var message = new Message { Content = content };
+
+        Assert.True(message.IsEmojiOnly);
+    }
+
+    [Fact]
+    public void Content_Update_NotifiesEmojiOnlyState()
+    {
+        var message = new Message();
+        var changed = new List<string>();
+        message.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != null) changed.Add(args.PropertyName);
+        };
+
+        message.Content = "😀";
+
+        Assert.Contains(nameof(Message.IsEmojiOnly), changed);
+        Assert.True(message.IsEmojiOnly);
+    }
 }

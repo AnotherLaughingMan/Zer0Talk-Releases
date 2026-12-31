@@ -67,7 +67,7 @@ These are explicit, decided policy rejections - not omissions:
 ## 3. Repository Layout
 
 ```
-Zer0Talk/                          ← Main client core (WinExe, .NET 9; Avalonia runtime shell)
+Zer0Talk/                          ← Main client core (WinExe, targets .NET 10 and .NET 11; Avalonia runtime shell)
   App.axaml / App.axaml.cs         ← Application root
   Program.cs                       ← Entry point, single-instance guard, client host bootstrap
   AppInfo.cs                       ← Version and build constants
@@ -97,7 +97,7 @@ Zer0Talk/                          ← Main client core (WinExe, .NET 9; Avaloni
 
 | Layer | Technology |
 |---|---|
-| Runtime | .NET 9 |
+| Runtime targets | .NET 10 and .NET 11 |
 | UI framework (current shell) | Avalonia 11.3.7 (Fluent theme) |
 | UI icons | Material.Icons.Avalonia |
 | Symmetric crypto | libsodium (Sodium.Core) - XChaCha20-Poly1305 |
@@ -764,7 +764,7 @@ Or use the `dotnet: build debug+release clean-lock` task defined in `.vscode/tas
 
 ### Test Project
 
-`Tests/Zer0Talk.Tests.csproj` - xUnit 2.9, targeting .NET 9. References the main `Zer0Talk.csproj` directly.
+`Tests/Zer0Talk.Tests.csproj` - xUnit 2.9, targeting .NET 10 and .NET 11. References the main `Zer0Talk.csproj` directly.
 
 ### Coverage Areas
 

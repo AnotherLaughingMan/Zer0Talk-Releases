@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Zer0Talk.Controls.Markdown;
 using Zer0Talk.Models;
 using Zer0Talk.Services;
 using Zer0Talk.Utilities;
@@ -577,13 +578,12 @@ public sealed class CompactConversationWindow : Window
                 Grid.SetRow(hoverActions, 0);
                 Grid.SetColumn(hoverActions, 2);
 
-                var body = new TextBlock
+                var body = new MarkdownMessageView
                 {
-                    TextWrapping = TextWrapping.Wrap,
                     Foreground = ResolveBrush("App.ForegroundPrimary", Brushes.White)
                 };
-                body.Bind(TextBlock.TextProperty, new Binding(nameof(Message.RenderedContent)));
-                body.Bind(TextBlock.FontSizeProperty, new Binding(nameof(Message.IsEmojiOnly)) { Converter = EmojiOnlyFontSizeConverter.Instance });
+                body.Bind(MarkdownMessageView.MarkdownProperty, new Binding(nameof(Message.Content)));
+                body.Bind(MarkdownMessageView.IsEmojiOnlyProperty, new Binding(nameof(Message.IsEmojiOnly)));
                 Grid.SetRow(body, 1);
                 Grid.SetColumn(body, 0);
                 Grid.SetColumnSpan(body, 3);

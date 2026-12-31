@@ -11,6 +11,7 @@
     xmlns:models="clr-namespace:Zer0Talk.Models"
     xmlns:util="clr-namespace:Zer0Talk.Utilities"
     xmlns:c="clr-namespace:Zer0Talk.Controls"
+    xmlns:md="clr-namespace:Zer0Talk.Controls.Markdown"
 
     xmlns:ctb="clr-namespace:ColorTextBlock.Avalonia;assembly=ColorTextBlock.Avalonia"
 
@@ -130,7 +131,6 @@
             <Setter Property="Padding" Value="0" />
         </Style>
 
-        <!-- Obsolete Markdown.Avalonia styles removed -->
         <Style Selector="TextBlock.spoiler-placeholder">
             <Setter Property="Foreground" Value="{DynamicResource App.Accent}" />
             <Setter Property="Opacity" Value="0.94" />
@@ -1112,9 +1112,8 @@
                                                             <TextBlock Text="{Binding ReplyToPreview}" TextTrimming="CharacterEllipsis" MaxWidth="560" Opacity="0.82"/>
                                                         </StackPanel>
                                                     </Border>
-                                                    <TextBlock Text="{Binding RenderedContent}"
-                                                               TextWrapping="Wrap"
-                                                               FontSize="{Binding IsEmojiOnly, Converter={StaticResource EmojiOnlyFontSizeConverter}}" />
+                                                    <md:MarkdownMessageView Markdown="{Binding Content}"
+                                                                             IsEmojiOnly="{Binding IsEmojiOnly}" />
                                                     <ItemsControl ItemsSource="{Binding ReactionAggregates}"
                                                                   IsVisible="{Binding HasReactions}">
                                                         <ItemsControl.ItemsPanel>

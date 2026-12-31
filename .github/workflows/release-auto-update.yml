@@ -26,7 +26,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
 
       - name: Resolve release tag
         id: resolve_tag
@@ -70,8 +70,8 @@ jobs:
           if (Test-Path $releaseScDir) { Remove-Item $releaseScDir -Recurse -Force }
           if (Test-Path $releaseSingleDir) { Remove-Item $releaseSingleDir -Recurse -Force }
 
-          dotnet publish .\\Zer0Talk.csproj -c Release -r win-x64 -p:SelfContained=true -o $releaseScDir --nologo
-          dotnet publish .\\Zer0Talk.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:EnableCompressionInSingleFile=true -o $releaseSingleDir --nologo
+          dotnet publish .\\Zer0Talk.csproj -f net11.0 -c Release -r win-x64 -p:SelfContained=true -o $releaseScDir --nologo
+          dotnet publish .\\Zer0Talk.csproj -f net11.0 -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:EnableCompressionInSingleFile=true -o $releaseSingleDir --nologo
 
           $zipSc = Join-Path $publishRoot "Zer0Talk-v$versionForFile-win-x64-Release-sc-$stamp.zip"
           $zipSingle = Join-Path $publishRoot "Zer0Talk-v$versionForFile-win-x64-Release-single-$stamp.zip"
@@ -89,7 +89,7 @@ jobs:
             $installerOutDir = Join-Path $publishRoot 'InstallMe.Lite'
             if (Test-Path $installerOutDir) { Remove-Item $installerOutDir -Recurse -Force }
 
-            dotnet publish .\\InstallMe.Lite\\InstallMe.Lite.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeAllContentForSelfExtract=true -o $installerOutDir --nologo
+            dotnet publish .\\InstallMe.Lite\\InstallMe.Lite.csproj -f net11.0-windows -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeAllContentForSelfExtract=true -o $installerOutDir --nologo
 
             $installerSrc = Join-Path $installerOutDir 'InstallMe.Lite.exe'
             if (-not (Test-Path $installerSrc)) {

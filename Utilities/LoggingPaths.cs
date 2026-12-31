@@ -144,7 +144,7 @@ namespace Zer0Talk.Utilities
                 var movedFiles = 0;
 
                 // Walk a few parent levels from AppContext.BaseDirectory
-                // (for example .../bin/Debug/net9.0 -> .../bin/Debug -> .../bin -> project root).
+                // (for example .../bin/Debug/net10.0 or net11.0 -> .../bin/Debug -> .../bin -> project root).
                 for (var i = 0; i < 6 && !string.IsNullOrWhiteSpace(current); i++)
                 {
                     if (!visited.Add(current)) break;

@@ -6,6 +6,30 @@
     <Application.Styles>
         <!-- UI CUSTOMIZATION: Global style precedence is top-to-bottom. Later includes can override matching earlier setters/resources. -->
         <FluentTheme />
+        <Style Selector="Border.markdown-code-block">
+            <Setter Property="Background" Value="{DynamicResource App.Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource App.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="TextBlock.markdown-code-text">
+            <Setter Property="Foreground" Value="{DynamicResource App.ForegroundPrimary}" />
+        </Style>
+        <Style Selector="TextBlock.markdown-code-language">
+            <Setter Property="Foreground" Value="{DynamicResource App.ForegroundSecondary}" />
+        </Style>
+        <Style Selector="Border.markdown-quote">
+            <Setter Property="Background" Value="{DynamicResource App.Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource App.Accent}" />
+        </Style>
+        <Style Selector="Border.markdown-table-cell">
+            <Setter Property="BorderBrush" Value="{DynamicResource App.Border}" />
+        </Style>
+        <Style Selector="Border.markdown-table-header">
+            <Setter Property="Background" Value="{DynamicResource App.ItemHover}" />
+        </Style>
+        <Style Selector="Border.markdown-thematic-break">
+            <Setter Property="Background" Value="{DynamicResource App.Border}" />
+        </Style>
         <!-- Sovereignty layers first: define app-owned tokens and templates -->
         <!-- (Temporarily removed ThemeSovereignty.axaml to isolate phantom build errors) -->
     <!-- <StyleInclude Source="avares://Zer0Talk/Styles/ThemeSovereignty.axaml" /> -->

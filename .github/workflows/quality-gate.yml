@@ -18,7 +18,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
 
       - name: Resolve build target
         id: target
@@ -95,7 +95,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
 
       - name: Build RelayServer (Debug)
         run: dotnet build .\Zer0Talk.RelayServer\Zer0Talk.RelayServer.csproj -c Debug

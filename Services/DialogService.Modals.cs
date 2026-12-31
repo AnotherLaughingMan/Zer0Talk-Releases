@@ -78,6 +78,11 @@ namespace Zer0Talk.Services
             return await ConfirmAsync(title, message, confirmText, cancelText, "\u26A0");
         }
 
+        public async Task<bool> ConfirmWarningWithAlternateActionAsync(string title, string message, string confirmText, string cancelText, string alternateActionText, string alternateActionTooltip, Action alternateAction)
+        {
+            return await ConfirmAsync(title, message, confirmText, cancelText, "\u26A0", alternateActionText, alternateActionTooltip, alternateAction);
+        }
+
         // Alert dialog with triangle caution icon (using Unicode triangle with exclamation)
         public async Task<bool> ConfirmAlertAsync(string title, string message, string confirmText = "OK", string cancelText = "Cancel")
         {
@@ -96,6 +101,11 @@ namespace Zer0Talk.Services
         }
 
         public async Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, string? iconText)
+        {
+            return await ConfirmAsync(title, message, confirmText, cancelText, iconText, null, null, null);
+        }
+
+        private async Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, string? iconText, string? alternateActionText, string? alternateActionTooltip, Action? alternateAction)
         {
             var lifetime = Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
             if (lifetime?.MainWindow is not Window owner) return false;
@@ -131,6 +141,31 @@ namespace Zer0Talk.Services
                 MinWidth = 120,
                 Padding = new Avalonia.Thickness(12, 6)
             };
+
+            var actionButtons = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                Spacing = 8
+            };
+
+            Button? alternateActionBtn = null;
+            if (!string.IsNullOrWhiteSpace(alternateActionText))
+            {
+                alternateActionBtn = new Button
+                {
+                    Content = alternateActionText,
+                    IsDefault = false,
+                    MinWidth = 120,
+                    Padding = new Avalonia.Thickness(12, 6)
+                };
+                if (!string.IsNullOrWhiteSpace(alternateActionTooltip))
+                {
+                    ToolTip.SetTip(alternateActionBtn, alternateActionTooltip);
+                }
+                actionButtons.Children.Add(alternateActionBtn);
+            }
+            actionButtons.Children.Add(confirmBtn);
 
             var grid = new Grid
             {
@@ -182,19 +217,28 @@ namespace Zer0Talk.Services
             Grid.SetRow(buttonGrid, 1);
 
             Grid.SetColumn(cancelBtn, 0);
-            Grid.SetColumn(confirmBtn, 2);
+            Grid.SetColumn(actionButtons, 2);
             buttonGrid.Children.Add(cancelBtn);
-            buttonGrid.Children.Add(confirmBtn);
+            buttonGrid.Children.Add(actionButtons);
 
             grid.Children.Add(messagePanel);
             grid.Children.Add(buttonGrid);
             dialog.Content = grid;
 
             bool result = false;
+            bool alternateActionSelected = false;
             cancelBtn.Click += (_, __) => { result = false; dialog.Close(); };
             confirmBtn.Click += (_, __) => { result = true; dialog.Close(); };
+            if (alternateActionBtn != null)
+            {
+                alternateActionBtn.Click += (_, __) => { alternateActionSelected = true; dialog.Close(); };
+            }
             
             await dialog.ShowDialog(owner);
+            if (alternateActionSelected)
+            {
+                alternateAction?.Invoke();
+            }
             return result;
         }
 

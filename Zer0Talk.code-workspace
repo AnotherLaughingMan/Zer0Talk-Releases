@@ -30,6 +30,7 @@
 		// Disable analyzer/lint surfacing in common C# extensions (harmless if not installed)
 		"omnisharp.enableRoslynAnalyzers": false,
 		"omnisharp.enableEditorConfigSupport": false,
+		"dotnet.defaultSolution": "Zer0Talk.sln",
 		"powershell.cwd": "Zer0Talk"
 	}
 }

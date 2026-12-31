@@ -58,7 +58,7 @@ Because of those factors, the safest verification target is the built program bi
 
 The current build assumptions come from these files:
 
-- `global.json` pins the expected SDK line (`9.0.305` at time of writing)
+- `global.json` pins the .NET 11 SDK line (`11.0.100` or a later feature-band SDK)
 - `Directory.Build.props` defines the shared app version and build-time version consistency checks
 - `.github/workflows/quality-gate.yml` defines the CI build and test gate
 - `.github/workflows/release-auto-update.yml` defines the release publish path used by the releases repository
@@ -73,7 +73,7 @@ If those files change, this guide should be updated with them.
 For the closest possible rebuild match, use the same broad environment class as CI and release automation:
 
 - Windows 10 or Windows 11 x64
-- .NET SDK `9.0.305`
+- .NET SDK `11.0.100` or later in the 11.0 SDK line
 - PowerShell 7 (`pwsh`)
 - Git
 
@@ -111,7 +111,7 @@ dotnet --version
 Get-Content .\global.json
 ```
 
-For the strictest comparison, use `9.0.305` exactly.
+For the strictest comparison, use `11.0.100` exactly. The application, relay, installer, and test projects target both .NET 10 and .NET 11.
 
 If you have multiple SDKs installed, do not rely on a newer one just because `rollForward` permits it. For hyper-paranoid verification, install and use the exact pinned SDK.
 

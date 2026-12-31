@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Serialization;
 using Zer0Talk.Utilities;
 
@@ -49,6 +50,7 @@ namespace Zer0Talk.Models
                 {
                     _content = normalized;
                     OnPropertyChanged(nameof(Content));
+                    OnPropertyChanged(nameof(IsEmojiOnly));
                     RenderedContent = _content;
                 }
             }
@@ -198,47 +200,79 @@ namespace Zer0Talk.Models
             var text = content.Trim();
             if (string.IsNullOrEmpty(text)) return false;
 
-            int emojiCount = 0;
-            int i = 0;
-
-            while (i < text.Length)
+            var runes = new List<Rune>();
+            foreach (var rune in text.EnumerateRunes())
             {
-                var c = text[i];
+                runes.Add(rune);
+            }
 
-                // Skip whitespace
-                if (char.IsWhiteSpace(c))
+            int emojiCount = 0;
+            for (var i = 0; i < runes.Count;)
+            {
+                var rune = runes[i];
+                var codepoint = rune.Value;
+
+                if (Rune.IsWhiteSpace(rune))
                 {
                     i++;
                     continue;
                 }
 
-                // Check for emoji via codepoint ranges (simplified but effective)
-                // Emoji ranges: 0x1F300-0x1F9FF (misc symbols, emoticons, etc.)
-                int codepoint = char.ConvertToUtf32(text, i);
-                if ((codepoint >= 0x1F300 && codepoint <= 0x1F9FF) ||  // Emoticons, symbols
-                    (codepoint >= 0x2600 && codepoint <= 0x27BF) ||   // Miscellaneous Symbols
-                    (codepoint >= 0x1F000 && codepoint <= 0x1F02F) ||  // Mahjong, Domino
-                    (codepoint >= 0x1F0A0 && codepoint <= 0x1F0FF))   // Playing cards
+                if (IsKeycapBase(codepoint))
+                {
+                    var keycapMarkIndex = i + 1;
+                    if (keycapMarkIndex < runes.Count && runes[keycapMarkIndex].Value == 0xFE0F)
+                    {
+                        keycapMarkIndex++;
+                    }
+
+                    if (keycapMarkIndex >= runes.Count || runes[keycapMarkIndex].Value != 0x20E3)
+                    {
+                        return false;
+                    }
+
+                    emojiCount++;
+                    i = keycapMarkIndex + 1;
+                    continue;
+                }
+
+                if (IsEmojiBase(codepoint))
                 {
                     emojiCount++;
-                    // Handle surrogate pairs (emojis are often 2 char units)
-                    if (char.IsHighSurrogate(text[i]))
-                    {
-                        i += 2;
-                    }
-                    else
-                    {
-                        i++;
-                    }
+                    i++;
+                    continue;
                 }
-                else
+
+                if (emojiCount > 0 && IsEmojiSequenceModifier(codepoint))
                 {
-                    // Found non-emoji, non-whitespace character
-                    return false;
+                    i++;
+                    continue;
                 }
+
+                return false;
             }
 
             return emojiCount > 0;
+        }
+
+        private static bool IsEmojiBase(int codepoint)
+        {
+            return (codepoint >= 0x1F000 && codepoint <= 0x1FAFF)
+                || (codepoint >= 0x2600 && codepoint <= 0x27BF)
+                || (codepoint >= 0x2300 && codepoint <= 0x23FF)
+                || codepoint is 0x00A9 or 0x00AE or 0x203C or 0x2049 or 0x2122 or 0x2139 or 0x3030 or 0x303D or 0x3297 or 0x3299;
+        }
+
+        private static bool IsEmojiSequenceModifier(int codepoint)
+        {
+            return codepoint is 0x200D or 0xFE0E or 0xFE0F
+                || (codepoint >= 0x1F3FB && codepoint <= 0x1F3FF)
+                || (codepoint >= 0xE0020 && codepoint <= 0xE007F);
+        }
+
+        private static bool IsKeycapBase(int codepoint)
+        {
+            return (codepoint >= '0' && codepoint <= '9') || codepoint is '#' or '*';
         }
 
         private Dictionary<string, List<string>> _reactions = new();

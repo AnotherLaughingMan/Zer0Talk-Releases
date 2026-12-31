@@ -85,7 +85,7 @@ Zer0Talk tries all three tiers and uses whatever works. For most users this just
 
 - **OS**: Windows 10 or 11 (64-bit only).
 - **Hardware**: x64 architecture; 512 MB RAM recommended; ~200 MB disk space.
-- **Dependencies**: None – .NET 9 is bundled in the installer.
+- **Dependencies**: None – the installer bundles the .NET 11 runtime.
 
 ---
 
@@ -97,7 +97,7 @@ Zer0Talk is a standalone Windows app - no app store, no account creation, no ser
 1. Go to the [Releases page](https://github.com/AnotherLaughingMan/Zer0Talk-Releases/releases/latest).
 2. Download the latest installer (`.exe`).
 3. Right-click → **Run as administrator** (required first time for firewall rules).
-4. Follow the wizard. It bundles .NET 9 - no separate runtime install needed.
+4. Follow the wizard. It bundles the .NET 11 runtime - no separate runtime install needed.
 5. Launch from the Start Menu or desktop shortcut.
 
 ### Alternative: Portable ZIP (No Install)
@@ -300,7 +300,7 @@ Use **Lost Passphrase?** on the sign-in screen. Full details in the Passphrase s
 - **Threat Model**: See [THREAT-MODEL.md](THREAT-MODEL.md) for explicit security assumptions, limitations, and non-goals.
 - **Code of Conduct**: See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-Built with Avalonia UI, .NET 9, and open-source cryptographic libraries (libsodium, Argon2id).
+Built with Avalonia UI, targeting .NET 10 and .NET 11, and open-source cryptographic libraries (libsodium, Argon2id).
 
 ---
 
