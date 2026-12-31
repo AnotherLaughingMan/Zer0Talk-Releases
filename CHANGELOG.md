@@ -33,7 +33,7 @@ Run this checklist before creating a release tag.
 - _None yet._
 
 ### Fixed
-- _None yet._
+- **Profile switch dialog layout and confirmation**: gave the chooser enough height to prevent its footer buttons overlapping the profile form, removed its always-on-top behavior, and close it before showing the restart confirmation.
 
 ## [0.0.4.12-Alpha] - 2026-12-31
 
